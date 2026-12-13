@@ -2,11 +2,11 @@ import type { AssetLedgerEntry } from './types';
 
 export const ASSET_LEDGER: AssetLedgerEntry[] = [
   {
-    asset: 'Kuroda RS-7 Hero Drift Coupe (14-part procedural sculpted mesh, interior, glass, wheels, calipers)',
+    asset: 'Exact-Proportion Compound-Curved JDM Replica Drift Cars (Skyline GT-R R34, RX-7 FD3S Spirit R, Silvia S15 Spec-R — lofted bodywork, wheel arches, FMIC, signature optics & concave forged wheels)',
     category: '3D Model',
-    source: 'Original in-project Three.js procedural geometry (carBuilder)',
+    source: 'Original in-project Three.js parametric BufferGeometry & LatheGeometry (carBodySculptor + carBuilder)',
     licence: 'CC0 / Project Original',
-    phase: 1,
+    phase: 2,
   },
   {
     asset: 'Proving Ground Pad 01 & Connected ~1.35 km Outer Drift Circuit (26m asphalt loop, North/South open portals, 3D red/white apex kerbs, corner chevron boards, 10 clipping arcs, 6 steel jump ramps, 5 elevated 40ft drift-under shipping containers, barriers, start/finish gantries, 18 floodlight masts)',
@@ -30,11 +30,11 @@ export const ASSET_LEDGER: AssetLedgerEntry[] = [
     phase: 1,
   },
   {
-    asset: 'Studio HDR Environment Reflection Map (RoomEnvironment PMREM)',
+    asset: 'Bespoke Day / Dusk / Night Procedural HDR PMREM Reflection Environments',
     category: 'Texture',
-    source: 'Three.js addons RoomEnvironment',
-    licence: 'MIT License (Three.js)',
-    phase: 1,
+    source: 'Original in-project Three.js PMREMGenerator sky/stadium reflection rigs (rendererFactory)',
+    licence: 'CC0 / Project Original',
+    phase: 2,
   },
   {
     asset: 'Three.js 3D Rendering Engine',

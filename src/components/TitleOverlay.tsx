@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronRight, Film, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
 import { ASSET_LEDGER } from '../game/assetLedger';
+import { CAR_REPLICA_ORDER, CAR_REPLICA_PROFILES } from '../game/carBodySculptor';
+import type { IntroMode } from '../game/cinematicChoreography';
 import {
   GRAPHICS_QUALITY_ORDER,
   QUALITY_PRESETS,
@@ -13,10 +15,17 @@ interface TitleOverlayProps {
   settings: DrivingSettings;
   onStart: () => void;
   onUpdateSettings: (partial: Partial<DrivingSettings>) => void;
+  onReplayIntro?: (mode?: IntroMode) => void;
 }
 
-export function TitleOverlay({ settings, onStart, onUpdateSettings }: TitleOverlayProps) {
+export function TitleOverlay({
+  settings,
+  onStart,
+  onUpdateSettings,
+  onReplayIntro,
+}: TitleOverlayProps) {
   const [showLedger, setShowLedger] = useState(false);
+  const activeCar = CAR_REPLICA_PROFILES[settings.carModel] ?? CAR_REPLICA_PROFILES.r34;
 
   // Enter / Space starts immediately on the Title screen
   useEffect(() => {
@@ -96,13 +105,41 @@ export function TitleOverlay({ settings, onStart, onUpdateSettings }: TitleOverl
           <rect x="64" y="106" width="220" height="2" fill="#F2F4F8" fillOpacity="0.22" />
         </svg>
 
-        <div className="mb-7 space-y-1">
+        <div className="mb-5 space-y-1">
           <p className="font-display text-sm tracking-[0.18em] uppercase text-[#F2F4F8]">
-            KURODA RS-7 · DRIFT PRO SPEC
+            {activeCar.displayName}
           </p>
           <p className="font-mono text-xs text-[#7E8796] tabular-nums">
-            1,280 KG · 455 NM RWD · 6-SPEED · ARENA + 1.35 KM CIRCUIT
+            {activeCar.subtitle}
           </p>
+        </div>
+
+        {/* Exact Replica JDM Car Selector */}
+        <div className="mb-4 max-w-xs">
+          <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#7E8796] mb-1.5">
+            SELECT DRIFT REPLICA
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {CAR_REPLICA_ORDER.map((carId) => {
+              const c = CAR_REPLICA_PROFILES[carId];
+              const active = settings.carModel === carId;
+              return (
+                <button
+                  key={carId}
+                  type="button"
+                  data-testid={`title-car-${carId}`}
+                  onClick={() => onUpdateSettings({ carModel: carId })}
+                  className={`px-2 py-2 border font-mono text-[11px] uppercase tracking-[0.1em] transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#FF3B30] border-[#FF3B30] text-[#0A0B0E] font-bold'
+                      : 'bg-[#13161C]/90 border-white/12 text-[#B8C0CE] hover:bg-[#1B2028] hover:text-[#F2F4F8]'
+                  }`}
+                >
+                  {c.badgeText}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Primary CTA */}
@@ -193,21 +230,34 @@ export function TitleOverlay({ settings, onStart, onUpdateSettings }: TitleOverl
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowLedger(true)}
-            className="flex items-center gap-2 px-3 py-2 text-[11px] font-mono uppercase tracking-[0.16em] text-[#7E8796] hover:text-[#F2F4F8] transition-colors cursor-pointer w-fit"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-[#FF3B30]" />
-            <span>Asset Sources & Licences</span>
-          </button>
+          <div className="flex items-center gap-4 pt-1">
+            {onReplayIntro && (
+              <button
+                type="button"
+                data-testid="title-replay-intro"
+                onClick={() => onReplayIntro('full')}
+                className="flex items-center gap-2 py-2 text-[11px] font-mono uppercase tracking-[0.16em] text-[#B8C0CE] hover:text-[#F2F4F8] transition-colors cursor-pointer"
+              >
+                <Film className="w-3.5 h-3.5 text-[#FF3B30]" />
+                <span>Replay Intro</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowLedger(true)}
+              className="flex items-center gap-2 py-2 text-[11px] font-mono uppercase tracking-[0.16em] text-[#7E8796] hover:text-[#F2F4F8] transition-colors cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#FF3B30]" />
+              <span>Asset Sources</span>
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Single flat borderless bottom control-hint bar */}
       <div className="relative z-10 flex items-center justify-between text-[11px] font-mono tracking-[0.12em] uppercase text-[#B8C0CE] hud-text-shadow">
         <span>
-          WASD / Arrows Drive · Space Handbrake · Shift Clutch Kick · Q/E Gear · C Camera · N Lighting · R Reset · Esc Pause
+          WASD / Arrows Drive · Space Handbrake · Shift Clutch Kick · F Repair · Q/E Gear · C Camera · N Lighting · R Reset · Esc Pause
         </span>
         <span className="hidden md:inline-flex items-center gap-1.5 text-[#7E8796]">
           <SlidersHorizontal className="w-3.5 h-3.5" />

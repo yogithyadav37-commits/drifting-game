@@ -1,7 +1,11 @@
 import * as THREE from 'three';
+import type { IntroUiSnapshot } from '../components/CinematicIntroOverlay';
 import { buildProvingGroundArena, type ArenaBuildResult } from './arenaBuilder';
 import { ProceduralDriftAudio } from './audioEngine';
 import { buildHeroDriftCar, type SculptedCarRig } from './carBuilder';
+import { CinematicIntroAudio } from './cinematicAudio';
+import { markFullIntroSeen, type IntroMode } from './cinematicChoreography';
+import { CinematicIntroScene } from './cinematicIntroScene';
 import {
   QUALITY_PRESETS,
   TIME_OF_DAY_PRESETS,
@@ -132,6 +136,7 @@ export interface ApexDriftEngineCallbacks {
   onScreenStateChange: (state: GameScreenState) => void;
   onSettingsChange: (settings: DrivingSettings) => void;
   onReady: (mapData: ArenaMapData) => void;
+  onIntroUpdate?: (intro: IntroUiSnapshot) => void;
 }
 
 export class ApexDriftEngine {
@@ -202,6 +207,18 @@ export class ApexDriftEngine {
   private currentFov = 56;
   private wasAirborne = false;
   private smoothedVelDir = new THREE.Vector3(0, 0, -1);
+  private repairAnimTimer = 0;
+  private repairAnimDuration = 1.25;
+  private repairSparkAccum = 0;
+
+  // Real-time cinematic intro scene & Web Audio synthesizer
+  private introScene: CinematicIntroScene | null = null;
+  private introAudio = new CinematicIntroAudio();
+  private introMode: IntroMode = 'full';
+  private introStartMs = 0;
+  private introElapsedSec = 0;
+  private introIdleClock = 0;
+  private introUiEmitAccum = 0;
 
   private resizeObserver: ResizeObserver | null = null;
 
@@ -216,9 +233,27 @@ export class ApexDriftEngine {
     this.isSoftwareGl = detectSoftwareGl();
   }
 
-  public async init(initialScreenState: GameScreenState): Promise<void> {
-    this.screenState = initialScreenState;
-    document.body.dataset.state = initialScreenState;
+  public async init(
+    initialScreenState: GameScreenState,
+    introMode: IntroMode | 'skip' = 'skip'
+  ): Promise<void> {
+    const useIntro = introMode !== 'skip' && initialScreenState !== 'playing';
+    this.introMode = introMode === 'short' ? 'short' : 'full';
+    this.screenState = useIntro ? 'intro_loading' : initialScreenState;
+    document.body.dataset.state = this.screenState;
+
+    const emitLoadProgress = (progress01: number, label: string) => {
+      if (!useIntro) return;
+      this.callbacks.onIntroUpdate?.({
+        stage: 'loading',
+        loadProgress: progress01,
+        loadLabel: label,
+        mode: this.introMode,
+        timeline: null,
+      });
+    };
+
+    emitLoadProgress(0.06, 'INITIALIZING 3D RENDERER');
 
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
@@ -236,6 +271,7 @@ export class ApexDriftEngine {
       bundle.dispose();
       return;
     }
+    emitLoadProgress(0.22, 'LOADING CIRCUIT & PHYSICS');
     this.rendererBundle = bundle;
     this.renderer = bundle.renderer;
     this.isSoftwareGl = bundle.isSoftwareGl;
@@ -250,7 +286,7 @@ export class ApexDriftEngine {
       this.activeTimePreset.fogHex,
       this.activeTimePreset.fogDensity
     );
-    this.scene.environment = bundle.envRenderTarget.texture;
+    this.scene.environment = bundle.envMaps[this.settings.timeOfDay];
     this.scene.environmentIntensity = this.activeTimePreset.envIntensity;
 
     this.camera = new THREE.PerspectiveCamera(56, width / height, 0.15, 1300);
@@ -306,15 +342,16 @@ export class ApexDriftEngine {
       this.settings.bloomEnabled,
       this.settings.motionBlurEnabled
     );
+    this.postProcessing.setTimeOfDay(this.settings.timeOfDay);
 
-    // Build Arena + Connected Outer Drift Circuit & Hero Car
+    // Build Arena + Connected Outer Drift Circuit & Selected Replica Drift Car
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.arena = buildProvingGroundArena(maxAniso);
     this.arena.applyLightingPreset(this.activeTimePreset);
     this.arena.applyQualityLod(this.activeQualityPreset);
     this.scene.add(this.arena.group);
 
-    this.carRig = buildHeroDriftCar(HERO_CAR_SPEC, this.isSoftwareGl);
+    this.carRig = buildHeroDriftCar(HERO_CAR_SPEC, this.isSoftwareGl, this.settings.carModel);
     this.carRig.applyLightingPreset(this.activeTimePreset);
     this.carRig.applyQualityLod(this.activeQualityPreset);
     this.scene.add(this.carRig.root);
@@ -343,14 +380,14 @@ export class ApexDriftEngine {
     this.scene.add(this.skidMesh);
 
     // Pooled soft volumetric camera-facing tyre & engine-bay smoke cloud billboards
-    const smokeCount = 112;
+    const smokeCount = 140;
     this.smokeTexture = createSoftSmokeCloudTexture();
-    const smokeGeo = new THREE.PlaneGeometry(1.45, 1.45);
+    const smokeGeo = new THREE.PlaneGeometry(1.52, 1.52);
     const smokeMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       map: this.smokeTexture,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.62,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -505,7 +542,33 @@ export class ApexDriftEngine {
       this.renderer.compile(this.scene, this.camera);
     }
 
-    this.renderFrame();
+    if (useIntro && this.screenState === 'intro_loading' && this.rendererBundle) {
+      this.introScene = new CinematicIntroScene(
+        this.renderer,
+        this.rendererBundle.envMaps.night,
+        this.isSoftwareGl
+      );
+      await this.introScene.preload(width, height, (p, label) => {
+        emitLoadProgress(0.42 + p * 0.58, label);
+      });
+      if (this.disposed) {
+        this.introScene.dispose();
+        this.introScene = null;
+        return;
+      }
+      this.screenState = 'intro_prompt';
+      document.body.dataset.state = 'intro_prompt';
+      this.introScene.updateAndRender(0.18, this.introMode, 0.016, true);
+      this.callbacks.onIntroUpdate?.({
+        stage: 'press_to_start',
+        loadProgress: 1,
+        loadLabel: 'READY',
+        mode: this.introMode,
+        timeline: null,
+      });
+    } else {
+      this.renderFrame();
+    }
 
     this.inputHub = new InputHub();
     this.inputHub.setEnabled(this.screenState === 'playing');
@@ -554,6 +617,9 @@ export class ApexDriftEngine {
       this.scene.fog.color.setHex(preset.fogHex);
       this.scene.fog.density = preset.fogDensity;
     }
+    if (this.rendererBundle) {
+      this.scene.environment = this.rendererBundle.envMaps[preset.id];
+    }
     this.scene.environmentIntensity = preset.envIntensity;
     this.renderer.toneMappingExposure = preset.exposure;
 
@@ -570,6 +636,7 @@ export class ApexDriftEngine {
 
     this.arena?.applyLightingPreset(preset);
     this.carRig?.applyLightingPreset(preset);
+    this.postProcessing?.setTimeOfDay(preset.id);
 
     if (this.initialized) {
       this.syncCarTransform(0.016);
@@ -611,6 +678,26 @@ export class ApexDriftEngine {
     }
   }
 
+  private rebuildCarModel(): void {
+    if (!this.scene || !this.carRig) return;
+    if (this.carRig.modelId === this.settings.carModel) return;
+
+    this.scene.remove(this.carRig.root);
+    this.scene.remove(this.carRig.contactShadow);
+    this.carRig.dispose();
+
+    this.carRig = buildHeroDriftCar(HERO_CAR_SPEC, this.isSoftwareGl, this.settings.carModel);
+    this.carRig.applyLightingPreset(this.activeTimePreset);
+    this.carRig.applyQualityLod(this.activeQualityPreset);
+    this.scene.add(this.carRig.root);
+    this.scene.add(this.carRig.contactShadow);
+
+    if (this.initialized) {
+      this.syncCarTransform(0.016);
+      this.renderFrame();
+    }
+  }
+
   private handleResize(): void {
     if (this.disposed || !this.renderer || !this.camera) return;
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
@@ -619,6 +706,79 @@ export class ApexDriftEngine {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
     this.postProcessing?.resize(width, height);
+    this.introScene?.resize(width, height);
+  }
+
+  public startIntroPlayback(): void {
+    if (this.disposed || !this.introScene) return;
+    this.audio.unlock();
+    this.introAudio.unlock(Boolean(this.settings.audioMuted));
+    this.introAudio.reset();
+    this.introScene.resetSimulation();
+    this.introStartMs = performance.now();
+    this.introElapsedSec = 0;
+    this.introUiEmitAccum = 0;
+    this.screenState = 'intro_playing';
+    document.body.dataset.state = 'intro_playing';
+    this.inputHub?.setEnabled(false);
+
+    const tl = this.introScene.updateAndRender(0, this.introMode, 0.016, true);
+    this.callbacks.onScreenStateChange('intro_playing');
+    this.callbacks.onIntroUpdate?.({
+      stage: 'playing',
+      loadProgress: 1,
+      loadLabel: 'PLAYING',
+      mode: this.introMode,
+      timeline: tl,
+    });
+  }
+
+  public skipIntro(): void {
+    if (this.disposed) return;
+    if (
+      this.screenState !== 'intro_playing' &&
+      this.screenState !== 'intro_prompt' &&
+      this.screenState !== 'intro_loading'
+    ) {
+      return;
+    }
+    markFullIntroSeen();
+    this.introAudio.fadeOutAndStop(0.22);
+    this.screenState = 'title';
+    document.body.dataset.state = 'title';
+    this.inputHub?.setEnabled(false);
+    this.snapCameraForCurrentState();
+    this.syncCarTransform(0.016);
+    this.renderFrame();
+    this.callbacks.onScreenStateChange('title');
+  }
+
+  public async replayIntro(mode: IntroMode = 'full'): Promise<void> {
+    if (this.disposed || !this.initialized || !this.rendererBundle) return;
+    this.introMode = mode;
+    if (!this.introScene) {
+      const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+      const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+      this.screenState = 'intro_loading';
+      document.body.dataset.state = 'intro_loading';
+      this.callbacks.onScreenStateChange('intro_loading');
+      this.introScene = new CinematicIntroScene(
+        this.renderer,
+        this.rendererBundle.envMaps.night,
+        this.isSoftwareGl
+      );
+      await this.introScene.preload(width, height, (p, label) => {
+        this.callbacks.onIntroUpdate?.({
+          stage: 'loading',
+          loadProgress: p,
+          loadLabel: label,
+          mode,
+          timeline: null,
+        });
+      });
+      if (this.disposed) return;
+    }
+    this.startIntroPlayback();
   }
 
   private snapCameraForCurrentState(): void {
@@ -713,7 +873,25 @@ export class ApexDriftEngine {
 
   public repairCar(): void {
     if (this.disposed || !this.initialized) return;
+    if (this.repairAnimTimer > 0) return;
+
+    const prevDamage = { ...this.vehicleWorld.telemetry.damage };
+    const wasDamaged = prevDamage.overall > 0.005;
+
+    // Repair physics & chassis state immediately in-place so player keeps full drift momentum!
     this.vehicleWorld.repairCar();
+    this.repairAnimDuration = wasDamaged ? 1.3 : 0.85;
+    this.repairAnimTimer = this.repairAnimDuration;
+    this.repairSparkAccum = 0;
+    this.vehicleWorld.telemetry.repairProgress = 0.01;
+    this.vehicleWorld.telemetry.drift.bonusCalloutText = wasDamaged
+      ? 'PIT REPAIR · RESTORING CHASSIS'
+      : 'PIT DIAGNOSTIC · CHASSIS 100%';
+    this.vehicleWorld.telemetry.drift.bonusCalloutTimerSec = this.repairAnimDuration + 0.55;
+
+    this.carRig.triggerRepairAnimation(prevDamage, this.repairAnimDuration);
+    this.audio.unlock();
+    this.audio.triggerRepairSound();
     this.syncCarTransform(0.016);
     this.renderFrame();
     this.callbacks.onTelemetry(this.vehicleWorld.telemetry);
@@ -783,6 +961,10 @@ export class ApexDriftEngine {
       (partial.motionBlurEnabled !== undefined && partial.motionBlurEnabled !== prev.motionBlurEnabled)
     ) {
       this.applyGraphicsQualityPreset();
+    }
+
+    if (partial.carModel !== undefined && partial.carModel !== prev.carModel) {
+      this.rebuildCarModel();
     }
 
     this.callbacks.onSettingsChange(this.settings);
@@ -1057,9 +1239,10 @@ export class ApexDriftEngine {
         const mz = (w.worldZ + prev.z) * 0.5;
         const rotY = Math.atan2(dx, dz);
 
+        const widthScale = 1.0 + Math.min(0.32, Math.abs(tel.slipAngleDeg) / 95);
         _skidDummy.position.set(mx, 0.034, mz);
         _skidDummy.rotation.set(0, rotY, 0);
-        _skidDummy.scale.set(1.0, 1.0, dist + 0.14);
+        _skidDummy.scale.set(widthScale, 1.0, dist + 0.14);
         _skidDummy.updateMatrix();
         this.skidMesh.setMatrixAt(this.skidCursor, _skidDummy.matrix);
         this.skidCursor = (this.skidCursor + 1) % this.skidCapacity;
@@ -1102,11 +1285,20 @@ export class ApexDriftEngine {
         p.vy = 0.75 + Math.random() * 0.95;
         p.vz = tel.velZ * 0.14 + (Math.random() - 0.5) * 1.6;
         p.age = 0;
-        p.maxAge = 0.65 + Math.random() * 0.45;
-        p.baseScale = 0.52 + Math.min(0.85, slipIntensity * 0.52);
+        p.maxAge = 0.72 + Math.random() * 0.48;
+        p.baseScale = 0.56 + Math.min(0.95, slipIntensity * 0.56);
         p.rotZ = Math.random() * Math.PI * 2;
         p.spinRate = (Math.random() - 0.5) * 2.4;
-        _fxColor.setHex(0xe8eef6);
+
+        // Time-of-day & taillight-illuminated volumetric drift smoke tinting
+        const brakingNow = tel.brake > 0.08 || tel.handbrake;
+        if (this.settings.timeOfDay === 'day') {
+          _fxColor.setHex(0xf2f5fa);
+        } else if (this.settings.timeOfDay === 'dusk') {
+          _fxColor.setHex(brakingNow ? 0xf0c0ba : 0xeadcd4);
+        } else {
+          _fxColor.setHex(brakingNow ? 0xc97b84 : 0x8ea2c2);
+        }
         this.smokeMesh.setColorAt(idx, _fxColor);
         colorUpdated = true;
       }
@@ -1351,6 +1543,51 @@ export class ApexDriftEngine {
     const dt = Math.min(rawDt, 0.05);
     const simBudget = this.isSoftwareGl ? Math.min(rawDt, 0.2) : dt;
 
+    // Dedicated real-time cinematic intro loop (zero physics overhead during intro!)
+    if (this.screenState === 'intro_loading') {
+      this.scheduleNextFrame();
+      return;
+    }
+    if (this.screenState === 'intro_prompt' && this.introScene) {
+      this.introIdleClock += simBudget;
+      const idleStoryT = 0.35 + Math.sin(this.introIdleClock * 0.9) * 0.12;
+      this.introScene.updateAndRender(idleStoryT, 'full', simBudget, true);
+      this.scheduleNextFrame();
+      return;
+    }
+    if (this.screenState === 'intro_playing' && this.introScene) {
+      const prevElapsed = this.introElapsedSec;
+      this.introElapsedSec = Math.max(0, (now - this.introStartMs) / 1000);
+      const introStepDt = Math.min(0.18, Math.max(0.016, this.introElapsedSec - prevElapsed));
+      const tl = this.introScene.updateAndRender(
+        this.introElapsedSec,
+        this.introMode,
+        introStepDt,
+        true
+      );
+      this.introAudio.update(tl, introStepDt);
+
+      this.introUiEmitAccum += introStepDt;
+      // High-rate UI updates during 6.5-8.0s logo punch-out & metallic sweep for silky 60fps animation
+      const emitInterval = tl.storyTime >= 6.35 ? 0.014 : 0.08;
+      if (this.introUiEmitAccum >= emitInterval || tl.finished) {
+        this.introUiEmitAccum = 0;
+        this.callbacks.onIntroUpdate?.({
+          stage: 'playing',
+          loadProgress: 1,
+          loadLabel: 'PLAYING',
+          mode: this.introMode,
+          timeline: tl,
+        });
+      }
+
+      if (tl.finished) {
+        this.skipIntro();
+      }
+      this.scheduleNextFrame();
+      return;
+    }
+
     const input = this.inputHub.poll(simBudget, this.settings.steerSensitivity);
 
     // Unlock audio cleanly on first driving input
@@ -1379,10 +1616,43 @@ export class ApexDriftEngine {
       if (input.timeOfDayJustPressed) {
         this.cycleTimeOfDay();
       }
+      if (input.repairJustPressed) {
+        this.repairCar();
+      }
       if (input.resetJustPressed) {
         this.vehicleWorld.resetCar(true);
         this.clearSmoke();
         this.resetSkidTrackers();
+      }
+
+      if (this.repairAnimTimer > 0) {
+        this.repairAnimTimer = Math.max(0, this.repairAnimTimer - simBudget);
+        const progress =
+          this.repairAnimTimer > 0
+            ? Math.min(1, 1 - this.repairAnimTimer / this.repairAnimDuration)
+            : 0;
+        this.vehicleWorld.telemetry.repairProgress = progress;
+
+        // Emit crisp pit-welding sparks along both sides of the moving laser scan ring!
+        if (this.repairAnimTimer > 0) {
+          this.repairSparkAccum += simBudget * 26;
+          if (this.repairSparkAccum >= 1) {
+            this.repairSparkAccum -= 1;
+            this.vehicleWorld.getChassisPose(_carPos, _carQuat);
+            _carForward.set(0, 0, -1).applyQuaternion(_carQuat).normalize();
+            _carRight.set(1, 0, 0).applyQuaternion(_carQuat).normalize();
+            const scanLocalZ = -2.25 + progress * 4.5;
+            for (const side of [-1, 1]) {
+              const sx = _carPos.x - _carForward.x * scanLocalZ + _carRight.x * (side * 0.96);
+              const sy = _carPos.y + 0.28 + Math.random() * 0.42;
+              const sz = _carPos.z - _carForward.z * scanLocalZ + _carRight.z * (side * 0.96);
+              this.emitCollisionSparks(sx, sy, sz, 0.24);
+            }
+          }
+        } else {
+          this.vehicleWorld.telemetry.drift.bonusCalloutText = 'CHASSIS RESTORED · 100%';
+          this.vehicleWorld.telemetry.drift.bonusCalloutTimerSec = 1.25;
+        }
       }
 
       if (this.hitstopTimer > 0) {
@@ -1487,6 +1757,9 @@ export class ApexDriftEngine {
     this.resizeObserver?.disconnect();
     this.inputHub?.dispose();
     this.audio.dispose();
+    this.introAudio.dispose();
+    this.introScene?.dispose();
+    this.introScene = null;
     this.vehicleWorld?.dispose();
     this.carRig?.dispose();
     this.arena?.dispose();

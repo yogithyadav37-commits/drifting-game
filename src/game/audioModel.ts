@@ -13,6 +13,10 @@ export interface EngineAudioParams {
   scrubGain: number;
   howlFreqHz: number;
   howlGain: number;
+  windFreqHz: number;
+  windGain: number;
+  turboSpoolFreqHz: number;
+  turboSpoolGain: number;
   exhaustLoad: number;
 }
 
@@ -98,6 +102,16 @@ export function computeEngineAudioParams(
   const howlFreqHz = 780 + deepSlip * 185; // 780–965 Hz warm rubber howl
   const howlGain = tel.isAirborne ? 0 : deepSlip * speedScale * 0.032;
 
+  // Warm aerodynamic wind rush scaling subtly above 65 km/h
+  const windNorm = clamp((tel.speedKmh - 65) / 145, 0, 1);
+  const windFreqHz = 260 + windNorm * 320;
+  const windGain = windNorm * windNorm * 0.065;
+
+  // Subtle warm air-turbine spool breath (bandpass pink noise strictly <= 860 Hz, never shrill!)
+  const spoolNorm = isUpshiftCut ? 0 : clamp((rpmNorm - 0.28) / 0.72, 0, 1) * tel.throttle;
+  const turboSpoolFreqHz = clamp(520 + spoolNorm * 320, 520, 860);
+  const turboSpoolGain = spoolNorm * 0.032;
+
   return {
     subFreqHz,
     coreFreqHz,
@@ -110,6 +124,10 @@ export function computeEngineAudioParams(
     scrubGain,
     howlFreqHz,
     howlGain,
+    windFreqHz,
+    windGain,
+    turboSpoolFreqHz,
+    turboSpoolGain,
     exhaustLoad: load,
   };
 }
@@ -145,15 +163,23 @@ export function computeAudioBusGains(mix: AudioMixSettings, paused: boolean): Au
 
 export interface MusicStepParams {
   kickHit: boolean;
+  snareHit: boolean;
   hatHit: boolean;
   hatAccent: boolean;
   bassFreqHz: number;
   arpFreqHz: number | null;
+  padChordHz: number[] | null;
   filterCutoffHz: number;
 }
 
 // 4-bar D-minor nocturnal motorsport synth progression (64 sixteenth-note steps)
 const BAR_ROOT_MIDI = [38, 34, 31, 33]; // D2, Bb1, G1, A1
+const BAR_PAD_CHORDS_MIDI = [
+  [50, 53, 57], // Dm
+  [46, 50, 53], // Bb
+  [43, 46, 50], // Gm
+  [45, 49, 52], // A
+];
 const ARP_OFFSETS_SEMITONES = [12, 15, 19, 24, 19, 15, 17, 19];
 
 function midiToHz(midi: number): number {
@@ -180,6 +206,7 @@ export function computeMusicStepParams(
   const bassFreqHz = midiToHz(rootMidi + octaveJump);
 
   const kickHit = beatStep === 0 || beatStep === 4 || beatStep === 8 || beatStep === 12;
+  const snareHit = beatStep === 4 || beatStep === 12;
   const hatHit = beatStep % 2 === 1 || (isDrifting && beatStep % 4 === 2);
   const hatAccent = beatStep === 2 || beatStep === 6 || beatStep === 10 || beatStep === 14;
 
@@ -191,14 +218,18 @@ export function computeMusicStepParams(
   const arpSemi = ARP_OFFSETS_SEMITONES[(step >> 1) % ARP_OFFSETS_SEMITONES.length];
   const arpFreqHz = playArp ? midiToHz(rootMidi + arpSemi) : null;
 
+  const padChordHz = beatStep === 0 ? BAR_PAD_CHORDS_MIDI[bar].map(midiToHz) : null;
+
   const filterCutoffHz = clamp(460 + energy * 680, 460, 1160);
 
   return {
     kickHit,
+    snareHit,
     hatHit,
     hatAccent,
     bassFreqHz,
     arpFreqHz,
+    padChordHz,
     filterCutoffHz,
   };
 }

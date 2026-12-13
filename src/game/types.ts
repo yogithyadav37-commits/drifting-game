@@ -1,4 +1,11 @@
-export type GameScreenState = 'title' | 'playing' | 'paused' | 'gameover';
+export type GameScreenState =
+  | 'intro_loading'
+  | 'intro_prompt'
+  | 'intro_playing'
+  | 'title'
+  | 'playing'
+  | 'paused'
+  | 'gameover';
 
 export type TransmissionMode = 'auto' | 'manual';
 
@@ -13,6 +20,8 @@ export type TimeOfDay = 'day' | 'dusk' | 'night';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export type RendererBackend = 'webgpu' | 'webgl2';
+
+export type CarModelId = 'r34' | 'rx7' | 's15';
 
 export interface CarPhysicsSpec {
   id: string;
@@ -59,6 +68,7 @@ export interface DrivingSettings {
   engineVolume: number;
   sfxVolume: number;
   musicVolume: number;
+  carModel: CarModelId;
 }
 
 export interface ControlInput {
@@ -75,6 +85,7 @@ export interface ControlInput {
   pauseJustPressed: boolean;
   assistToggleJustPressed: boolean;
   timeOfDayJustPressed: boolean;
+  repairJustPressed: boolean;
   source: 'keyboard' | 'gamepad';
 }
 
@@ -184,6 +195,7 @@ export interface VehicleTelemetry {
   bestLapSec: number | null;
   drift: DriftScoreState;
   damage: CarDamageState;
+  repairProgress: number; // 0 = idle, 0.01..1 = active animated repair sweep
   propsSmashed: number;
   wheels: WheelTelemetry[];
 }

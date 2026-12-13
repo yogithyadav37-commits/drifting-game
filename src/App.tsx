@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  CinematicIntroOverlay,
+  type IntroUiSnapshot,
+} from './components/CinematicIntroOverlay';
 import { DrivingHud } from './components/DrivingHud';
 import { PauseModal } from './components/PauseModal';
 import { TitleOverlay } from './components/TitleOverlay';
+import { resolveInitialIntroMode, type IntroMode } from './game/cinematicChoreography';
 import { createInitialDamageState } from './game/damageModel';
 import { createInitialDriftState } from './game/driftScoring';
 import { ApexDriftEngine } from './game/engine';
@@ -52,6 +57,7 @@ function createInitialTelemetry(): VehicleTelemetry {
     bestLapSec: null,
     drift: createInitialDriftState(),
     damage: createInitialDamageState(),
+    repairProgress: 0,
     propsSmashed: 0,
     wheels: [],
   };
@@ -69,9 +75,21 @@ export default function App() {
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('autostart') === '1';
 
-  const [screenState, setScreenState] = useState<GameScreenState>(
-    autostart ? 'playing' : 'title'
+  const initialIntroModeRef = useRef<IntroMode | 'skip'>(
+    typeof window !== 'undefined' ? resolveInitialIntroMode(window.location.search) : 'skip'
   );
+  const initialIntroMode = initialIntroModeRef.current;
+
+  const [screenState, setScreenState] = useState<GameScreenState>(
+    autostart ? 'playing' : initialIntroMode !== 'skip' ? 'intro_loading' : 'title'
+  );
+  const [introUi, setIntroUi] = useState<IntroUiSnapshot>({
+    stage: 'loading',
+    loadProgress: 0.04,
+    loadLabel: 'PRELOADING ASSETS',
+    mode: initialIntroMode === 'short' ? 'short' : 'full',
+    timeline: null,
+  });
   const [settings, setSettings] = useState<DrivingSettings>(initialSettingsRef.current);
   const [telemetry, setTelemetry] = useState<VehicleTelemetry>(createInitialTelemetry);
   const [mapData, setMapData] = useState<ArenaMapData | null>(null);
@@ -103,17 +121,22 @@ export default function App() {
       onReady: (data) => {
         if (!cancelled) setMapData(data);
       },
+      onIntroUpdate: (snap) => {
+        if (!cancelled) setIntroUi(snap);
+      },
     });
     engineRef.current = engine;
 
-    engine.init(autostart ? 'playing' : 'title').catch((err) => {
-      console.error('Apex Drift initialization error:', err);
-      if (!cancelled) {
-        setEngineError(
-          err instanceof Error ? err.message : 'Unable to initialize 3D physics engine.'
-        );
-      }
-    });
+    engine
+      .init(autostart ? 'playing' : 'title', initialIntroModeRef.current)
+      .catch((err) => {
+        console.error('Apex Drift initialization error:', err);
+        if (!cancelled) {
+          setEngineError(
+            err instanceof Error ? err.message : 'Unable to initialize 3D physics engine.'
+          );
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -174,6 +197,18 @@ export default function App() {
     engineRef.current?.teleportToZone(zone);
   }, []);
 
+  const handlePressStartIntro = useCallback(() => {
+    engineRef.current?.startIntroPlayback();
+  }, []);
+
+  const handleSkipIntro = useCallback(() => {
+    engineRef.current?.skipIntro();
+  }, []);
+
+  const handleReplayIntro = useCallback((mode: IntroMode = 'full') => {
+    void engineRef.current?.replayIntro(mode);
+  }, []);
+
   const handleToggleMute = useCallback(() => {
     setSettings((prev) => {
       const nextMuted = !prev.audioMuted;
@@ -181,6 +216,11 @@ export default function App() {
       return { ...prev, audioMuted: nextMuted };
     });
   }, []);
+
+  const isIntroActive =
+    screenState === 'intro_loading' ||
+    screenState === 'intro_prompt' ||
+    screenState === 'intro_playing';
 
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#0A0B0E]">
@@ -201,11 +241,20 @@ export default function App() {
         </div>
       )}
 
+      {!engineError && isIntroActive && (
+        <CinematicIntroOverlay
+          intro={introUi}
+          onPressStart={handlePressStartIntro}
+          onSkip={handleSkipIntro}
+        />
+      )}
+
       {!engineError && screenState === 'title' && (
         <TitleOverlay
           settings={settings}
           onStart={handleStart}
           onUpdateSettings={handleUpdateSettings}
+          onReplayIntro={handleReplayIntro}
         />
       )}
 

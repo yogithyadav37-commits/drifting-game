@@ -36,6 +36,7 @@ function createAsphaltTextures(
 ): {
   albedo: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
 } {
   const size = 512;
   const albedoCanvas = document.createElement('canvas');
@@ -48,10 +49,19 @@ function createAsphaltTextures(
   bumpCanvas.height = size;
   const bCtx = bumpCanvas.getContext('2d')!;
 
-  aCtx.fillStyle = '#1b1f27';
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  // Authentic dry, weathered motorsport charcoal-grey tarmac (no wet mirror look!)
+  aCtx.fillStyle = '#2d3138';
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
+  // Strictly coarse matte asphalt roughness (0.90..0.97) so road never glares or blinds driver
+  rCtx.fillStyle = '#ebebeb';
+  rCtx.fillRect(0, 0, size, size);
 
   let seed = 48271;
   const nextRand = () => {
@@ -59,38 +69,72 @@ function createAsphaltTextures(
     return (seed - 1) / 2147483646;
   };
 
-  // Subtle longitudinal worn rubber tire-groove shading
-  for (let i = 0; i < 6; i++) {
-    const gx = (i / 6) * size + nextRand() * 32;
-    const grad = aCtx.createLinearGradient(gx - 28, 0, gx + 28, 0);
-    grad.addColorStop(0, 'rgba(10,12,16,0)');
-    grad.addColorStop(0.5, 'rgba(10,12,16,0.22)');
-    grad.addColorStop(1, 'rgba(10,12,16,0)');
-    aCtx.fillStyle = grad;
-    aCtx.fillRect(gx - 28, 0, 56, size);
+  // Subtle organic tonal weathering patches (sun-bleached aggregate vs fresher resurfaced patches)
+  for (let i = 0; i < 16; i++) {
+    const px = nextRand() * size;
+    const py = nextRand() * size;
+    const rad = 42 + nextRand() * 82;
+    const lighter = nextRand() > 0.45;
+    const aGrad = aCtx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+    aGrad.addColorStop(0, lighter ? 'rgba(64, 69, 76, 0.24)' : 'rgba(26, 29, 34, 0.28)');
+    aGrad.addColorStop(1, 'rgba(45, 49, 56, 0)');
+    aCtx.fillStyle = aGrad;
+    aCtx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+
+    // Keep roughness variations subtle and strictly matte (0.86..0.96)
+    const rGrad = rCtx.createRadialGradient(px, py, rad * 0.12, px, py, rad);
+    rGrad.addColorStop(0, 'rgba(218, 218, 218, 0.45)');
+    rGrad.addColorStop(1, 'rgba(235, 235, 235, 0)');
+    rCtx.fillStyle = rGrad;
+    rCtx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
   }
 
-  for (let i = 0; i < 19000; i++) {
+  // Subtle dark rubbered-in tire lanes (matte rubber marbling, never shiny!)
+  for (let i = 0; i < 5; i++) {
+    const gx = (i / 5) * size + nextRand() * 34;
+    const grad = aCtx.createLinearGradient(gx - 30, 0, gx + 30, 0);
+    grad.addColorStop(0, 'rgba(20, 22, 26, 0)');
+    grad.addColorStop(0.5, 'rgba(20, 22, 26, 0.26)');
+    grad.addColorStop(1, 'rgba(20, 22, 26, 0)');
+    aCtx.fillStyle = grad;
+    aCtx.fillRect(gx - 30, 0, 60, size);
+  }
+
+  // Fine crushed-stone aggregate & mineral grain for realistic close-up tarmac texture
+  for (let i = 0; i < 28000; i++) {
     const x = nextRand() * size;
     const y = nextRand() * size;
-    const v = Math.floor(20 + nextRand() * 26);
+    const stone = nextRand();
+    const v =
+      stone > 0.9
+        ? Math.floor(66 + nextRand() * 26)
+        : stone < 0.25
+          ? Math.floor(28 + nextRand() * 14)
+          : Math.floor(40 + nextRand() * 20);
     const sz = nextRand() > 0.84 ? 2 : 1;
-    aCtx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
+    aCtx.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
     aCtx.fillRect(x, y, sz, sz);
 
-    const bv = Math.floor(92 + nextRand() * 82);
+    const bv = Math.floor(78 + nextRand() * 108);
     bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
     bCtx.fillRect(x, y, sz, sz);
   }
 
-  aCtx.strokeStyle = 'rgba(8, 10, 14, 0.36)';
-  aCtx.lineWidth = 2;
-  aCtx.beginPath();
-  aCtx.moveTo(0, size * 0.5);
-  aCtx.lineTo(size, size * 0.5);
-  aCtx.moveTo(size * 0.5, 0);
-  aCtx.lineTo(size * 0.5, size);
-  aCtx.stroke();
+  // Authentic weathered tar-sealed hairline cracks
+  aCtx.strokeStyle = 'rgba(18, 20, 24, 0.36)';
+  aCtx.lineWidth = 1.6;
+  for (let c = 0; c < 4; c++) {
+    let cx = nextRand() * size;
+    let cy = nextRand() * size;
+    aCtx.beginPath();
+    aCtx.moveTo(cx, cy);
+    for (let seg = 0; seg < 6; seg++) {
+      cx += (nextRand() - 0.5) * 32;
+      cy += 14 + nextRand() * 22;
+      aCtx.lineTo(cx, cy);
+    }
+    aCtx.stroke();
+  }
 
   const albedo = new THREE.CanvasTexture(albedoCanvas);
   albedo.colorSpace = THREE.SRGBColorSpace;
@@ -105,7 +149,265 @@ function createAsphaltTextures(
   bump.repeat.set(repeatX, repeatY);
   bump.anisotropy = maxAnisotropy;
 
-  return { albedo, bump };
+  const roughness = new THREE.CanvasTexture(roughCanvas);
+  roughness.wrapS = THREE.RepeatWrapping;
+  roughness.wrapT = THREE.RepeatWrapping;
+  roughness.repeat.set(repeatX, repeatY);
+  roughness.anisotropy = maxAnisotropy;
+
+  return { albedo, bump, roughness };
+}
+
+function createGrassTerrainTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  // Neutral-bright mowed turf base (tinted dynamically by Day/Dusk/Night preset color)
+  ctx.fillStyle = '#aeb89a';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle motorsport infield mowing bands
+  for (let x = 0; x < size; x += 64) {
+    ctx.fillStyle = x % 128 === 0 ? 'rgba(255, 255, 245, 0.06)' : 'rgba(20, 32, 16, 0.07)';
+    ctx.fillRect(x, 0, 64, size);
+  }
+
+  let seed = 91823;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Dry earth & clover turf patches
+  for (let i = 0; i < 24; i++) {
+    const px = rnd() * size;
+    const py = rnd() * size;
+    const rad = 28 + rnd() * 64;
+    const grad = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+    grad.addColorStop(
+      0,
+      rnd() > 0.45 ? 'rgba(130, 122, 92, 0.24)' : 'rgba(64, 86, 52, 0.22)'
+    );
+    grad.addColorStop(1, 'rgba(120, 128, 100, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+  }
+
+  // Fine organic grass/soil grain
+  for (let i = 0; i < 18000; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const shade = 138 + Math.floor(rnd() * 58);
+    ctx.fillStyle = `rgb(${shade - 6},${shade + 6},${shade - 20})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(44, 44);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createGravelTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  // Tan-grey motorsport pea-gravel runoff trap base
+  ctx.fillStyle = '#8b8476';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle parallel raked gravel trap grooves
+  for (let x = 0; x < size; x += 14) {
+    ctx.fillStyle = 'rgba(40, 36, 30, 0.14)';
+    ctx.fillRect(x, 0, 5, size);
+    ctx.fillStyle = 'rgba(220, 212, 198, 0.08)';
+    ctx.fillRect(x + 5, 0, 4, size);
+  }
+
+  let seed = 31337;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 11000; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const v = 96 + Math.floor(rnd() * 76);
+    ctx.fillStyle = `rgb(${v + 4},${v},${v - 8})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createConcreteBarrierTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const w = 512;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // High-visibility weathered light poured concrete (reads crisply against dark asphalt!)
+  ctx.fillStyle = '#aeb4bc';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle lower curb grime & top weathered highlight
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, h);
+  baseGrad.addColorStop(0, 'rgba(245, 248, 252, 0.2)');
+  baseGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0)');
+  baseGrad.addColorStop(1, 'rgba(35, 38, 44, 0.42)');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Bold high-contrast red/white FIA motorsport safety fascia band along upper face
+  const stripeY = 14;
+  const stripeH = 24;
+  for (let x = 0; x < w; x += 64) {
+    ctx.fillStyle = (x / 64) % 2 === 0 ? '#c9342c' : '#e8ecf2';
+    ctx.fillRect(x, stripeY, 64, stripeH);
+  }
+
+  // Vertical concrete Jersey-barrier panel joints
+  ctx.fillStyle = 'rgba(28, 32, 38, 0.45)';
+  for (let x = 0; x < w; x += 128) {
+    ctx.fillRect(x, 0, 3, h);
+  }
+
+  // Authentic black rubber tire-rub scuff streaks at bumper height
+  let seed = 7711;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 18; i++) {
+    const sx = rnd() * w;
+    const sy = 56 + rnd() * 34;
+    const len = 26 + rnd() * 72;
+    ctx.fillStyle = `rgba(22, 24, 28, ${0.14 + rnd() * 0.24})`;
+    ctx.fillRect(sx, sy, len, 4 + rnd() * 6);
+  }
+  // Fine concrete surface speckles
+  for (let i = 0; i < 3200; i++) {
+    const x = rnd() * w;
+    const y = rnd() * h;
+    const v = 135 + Math.floor(rnd() * 60);
+    ctx.fillStyle = `rgba(${v},${v},${v + 4},0.22)`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createCatchFenceTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  // Horizontal steel tension cables
+  ctx.strokeStyle = 'rgba(185, 195, 208, 0.72)';
+  ctx.lineWidth = 2.2;
+  for (const y of [16, 48, 80, 112]) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+  }
+
+  // Fine chain-link diamond wire mesh
+  ctx.strokeStyle = 'rgba(160, 170, 184, 0.36)';
+  ctx.lineWidth = 1.1;
+  for (let i = -size; i < size * 2; i += 16) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + size, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(i + size, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createDistanceBoardTexture(maxAnisotropy: number, metersLabel: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#eceff3';
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.strokeStyle = '#181c24';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(6, 6, 244, 180);
+  ctx.fillStyle = '#141820';
+  ctx.font = '800 96px "Chakra Petch", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(metersLabel, 128, 102);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createSponsorBoardTexture(
+  maxAnisotropy: number,
+  brand: string,
+  sub: string,
+  bgHex: string,
+  accentHex: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, 24, 128);
+  ctx.fillRect(0, 114, 512, 14);
+  ctx.fillStyle = '#f0f3f7';
+  ctx.font = '800 50px "Chakra Petch", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(brand, 44, 54);
+  ctx.fillStyle = 'rgba(240,243,247,0.75)';
+  ctx.font = '600 20px "JetBrains Mono", monospace';
+  ctx.fillText(sub, 46, 94);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
 }
 
 function createGlowHaloTexture(innerRgba: string, midRgba: string): THREE.CanvasTexture {
@@ -186,20 +488,22 @@ function createTwilightSkyDome(): {
         float sunsetSpread = pow(sunDot, 2.0) * horizonBand;
         sky += uSunsetColor * sunsetSpread * uSunsetSpreadStrength;
 
-        // Velvety atmospheric solar/lunar halo & crisp disc
-        float sunHalo = pow(sunDot, 56.0) * 0.26 + pow(sunDot, 14.0) * 0.08;
-        float sunDisc = smoothstep(0.9992, 0.99975, sunDot) * 1.05;
+        // Crisp natural solar disc + soft Mie atmospheric halo
+        float sunHalo = pow(sunDot, 96.0) * 0.22 + pow(sunDot, 16.0) * 0.075;
+        float sunDisc = smoothstep(0.99968, 0.99992, sunDot) * 0.95;
         sky += uSunCoreColor * (sunHalo + sunDisc);
 
-        // Organic layered high-altitude wispy cirrus clouds (no vertical grid banding)
-        vec2 cUv = dir.xz / (h + 0.22);
-        float c1 = sin(cUv.x * 1.35 + cUv.y * 0.65) * 0.5 + 0.5;
-        float c2 = sin(cUv.x * 2.9 - cUv.y * 1.8 + 1.4) * 0.5 + 0.5;
-        float c3 = cos(cUv.x * 0.75 - cUv.y * 2.4 + 2.7) * 0.5 + 0.5;
-        float cloudDensity = c1 * 0.48 + c2 * 0.32 + c3 * 0.20;
-        float cloudMask = smoothstep(0.06, 0.22, h) * (1.0 - smoothstep(0.32, 0.72, h));
-        float cloudAlpha = smoothstep(0.56, 0.88, cloudDensity) * cloudMask * uCloudStrength;
-        vec3 cloudTint = mix(uCloudTint, uSunCoreColor, pow(sunDot, 2.2) * 0.55);
+        // Organic layered high-altitude clouds with subtle sunlit silver/gold rims
+        vec2 cUv = dir.xz / (h + 0.24);
+        float c1 = sin(cUv.x * 1.25 + cUv.y * 0.6) * 0.5 + 0.5;
+        float c2 = sin(cUv.x * 2.7 - cUv.y * 1.7 + 1.4) * 0.5 + 0.5;
+        float c3 = cos(cUv.x * 0.72 - cUv.y * 2.3 + 2.7) * 0.5 + 0.5;
+        float c4 = sin(cUv.x * 4.8 + cUv.y * 3.1 - 0.8) * 0.5 + 0.5;
+        float cloudDensity = c1 * 0.42 + c2 * 0.28 + c3 * 0.18 + c4 * 0.12;
+        float cloudMask = smoothstep(0.05, 0.2, h) * (1.0 - smoothstep(0.36, 0.78, h));
+        float cloudAlpha = smoothstep(0.54, 0.86, cloudDensity) * cloudMask * uCloudStrength;
+        vec3 cloudBase = mix(uCloudTint * 0.88, uCloudTint * 1.12, smoothstep(0.54, 0.82, cloudDensity));
+        vec3 cloudTint = mix(cloudBase, uSunCoreColor, pow(sunDot, 2.4) * 0.52);
         sky = mix(sky, cloudTint, cloudAlpha);
 
         // Crisp procedural night starfield in the upper dome hemisphere
@@ -232,6 +536,7 @@ function buildMountainRidgeRingGeometry(
   seedOffset: number
 ): THREE.BufferGeometry {
   const positions = new Float32Array((segments + 1) * 2 * 3);
+  const colors = new Float32Array((segments + 1) * 2 * 3);
   const indices: number[] = [];
 
   for (let i = 0; i <= segments; i++) {
@@ -247,17 +552,25 @@ function buildMountainRidgeRingGeometry(
       0.1 * Math.sin(theta * 23.0 + seedOffset * 0.9);
     const normH = THREE.MathUtils.clamp(ridge * 0.5 + 0.5, 0, 1);
     const peakY = minHeight + normH * normH * (maxHeight - minHeight);
+    const ridgeFaceShade = 0.5 + 0.5 * Math.cos(theta * 7.0 - seedOffset * 1.7);
 
     const vIdx = i * 2;
-    // Bottom skirt slightly below ground
+    // Bottom skirt slightly below ground — misty atmospheric horizon base
     positions[vIdx * 3] = x;
     positions[vIdx * 3 + 1] = -3;
     positions[vIdx * 3 + 2] = z;
+    colors[vIdx * 3] = 0.96;
+    colors[vIdx * 3 + 1] = 0.94;
+    colors[vIdx * 3 + 2] = 1.0;
 
-    // Ridge crest
+    // Sculpted ridge crest with subtle facet & altitude shading
     positions[(vIdx + 1) * 3] = x * 1.03;
     positions[(vIdx + 1) * 3 + 1] = peakY;
     positions[(vIdx + 1) * 3 + 2] = z * 1.03;
+    const crestTone = 0.54 + normH * 0.24 + ridgeFaceShade * 0.14;
+    colors[(vIdx + 1) * 3] = crestTone * 0.94;
+    colors[(vIdx + 1) * 3 + 1] = crestTone * 0.97;
+    colors[(vIdx + 1) * 3 + 2] = Math.min(1.0, crestTone * 1.08);
 
     if (i < segments) {
       const a = vIdx;
@@ -271,6 +584,7 @@ function buildMountainRidgeRingGeometry(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
@@ -590,11 +904,14 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   track(skyDome.material);
   group.add(skyDome.mesh);
 
+  const grassTex = track(createGrassTerrainTexture(maxAnisotropy));
   const outerGroundMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x131720,
-      roughness: 0.92,
-      metalness: 0.05,
+      color: 0x46523d,
+      map: grassTex,
+      roughness: 0.97,
+      metalness: 0.0,
+      envMapIntensity: 0.06,
     })
   );
   const outerGroundGeo = track(new THREE.PlaneGeometry(1400, 1400));
@@ -604,11 +921,12 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   outerGround.receiveShadow = true;
   group.add(outerGround);
 
-  // Far twilight mountain ridge ring + closer silhouette ridge band for authentic depth parallax
+  // Far coastal mountain ridge ring + closer forested foothills for authentic circuit depth
   const farRidgeGeo = track(buildMountainRidgeRingGeometry(520, 128, 22, 82, 0.9));
   const farRidgeMat = track(
     new THREE.MeshBasicMaterial({
-      color: 0x171b2d,
+      color: 0x4c5870,
+      vertexColors: true,
       side: THREE.DoubleSide,
     })
   );
@@ -618,27 +936,29 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   const nearRidgeGeo = track(buildMountainRidgeRingGeometry(385, 112, 10, 44, 3.4));
   const nearRidgeMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x121622,
+      color: 0x37433c,
+      vertexColors: true,
       roughness: 0.96,
-      metalness: 0.02,
+      metalness: 0.0,
+      envMapIntensity: 0.08,
       side: THREE.DoubleSide,
     })
   );
   group.add(new THREE.Mesh(nearRidgeGeo, nearRidgeMat));
 
-  // Distant motorsport complex tower lights along the horizon for atmospheric scale
+  // Distant aviation warning beacons (visible at Night only)
   const beaconMat = track(
     new THREE.MeshBasicMaterial({
       color: 0xff5238,
       fog: false,
     })
   );
-  const beaconGeo = track(new THREE.BoxGeometry(1.1, 1.1, 1.1));
-  const beaconCount = 24;
+  const beaconGeo = track(new THREE.BoxGeometry(0.85, 0.85, 0.85));
+  const beaconCount = 16;
   const beaconInst = new THREE.InstancedMesh(beaconGeo, beaconMat, beaconCount);
   for (let i = 0; i < beaconCount; i++) {
     const a = (i / beaconCount) * Math.PI * 2 + 0.12;
-    const r = 368 + (i % 3) * 18;
+    const r = 374 + (i % 3) * 18;
     const h = 24 + ((i * 19) % 18);
     dummy.position.set(Math.cos(a) * r, h, Math.sin(a) * r);
     dummy.rotation.set(0, 0, 0);
@@ -649,19 +969,22 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   beaconInst.computeBoundingSphere();
   group.add(beaconInst);
 
-  // --- 2. Central Weathered Asphalt Proving Ground Pad + Shared Materials ---
-  const { albedo, bump } = createAsphaltTextures(maxAnisotropy, 22, 22);
+  // --- 2. Central Weathered Dry Asphalt Proving Ground Pad + Realistic Matte Materials ---
+  const { albedo, bump, roughness: asphaltRough } = createAsphaltTextures(maxAnisotropy, 22, 22);
   track(albedo);
   track(bump);
+  track(asphaltRough);
 
   const asphaltMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: albedo,
       bumpMap: bump,
-      bumpScale: 0.04,
-      roughness: 0.62,
-      metalness: 0.14,
+      bumpScale: 0.055,
+      roughnessMap: asphaltRough,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
     })
   );
 
@@ -672,50 +995,91 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   padMesh.receiveShadow = true;
   group.add(padMesh);
 
+  // High-visibility weathered light concrete Jersey barrier material with FIA fascia & tire rubs
+  const concreteBarrierTex = track(createConcreteBarrierTexture(maxAnisotropy));
+  concreteBarrierTex.repeat.set(3, 1);
   const barrierMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x3b404c,
-      roughness: 0.85,
-      metalness: 0.08,
+      color: 0xffffff,
+      map: concreteBarrierTex,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.12,
+    })
+  );
+  const concreteSolidMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xa4aab3,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.12,
     })
   );
   const redStripMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xff3b30,
-      roughness: 0.42,
-      metalness: 0.12,
+      color: 0xcf322a,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.15,
     })
   );
   const whiteStripMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xe6eaf0,
-      roughness: 0.45,
-      metalness: 0.08,
+      color: 0xe2e6ec,
+      roughness: 0.8,
+      metalness: 0.0,
+      envMapIntensity: 0.15,
     })
   );
   const trussMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x262b35,
-      metalness: 0.65,
-      roughness: 0.42,
+      color: 0x3b424d,
+      metalness: 0.45,
+      roughness: 0.62,
+      envMapIntensity: 0.3,
+    })
+  );
+  const galvanizedPostMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x7b838e,
+      metalness: 0.45,
+      roughness: 0.58,
+      envMapIntensity: 0.25,
+    })
+  );
+  const catchFenceTex = track(createCatchFenceTexture(maxAnisotropy));
+  catchFenceTex.repeat.set(6, 2);
+  const catchFenceMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xc2cad4,
+      map: catchFenceTex,
+      transparent: true,
+      opacity: 0.68,
+      side: THREE.DoubleSide,
+      roughness: 0.75,
+      metalness: 0.2,
+      envMapIntensity: 0.15,
+      depthWrite: false,
     })
   );
   const gantryGlowMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xff3b30,
-      emissive: 0xff3b30,
-      emissiveIntensity: 2.2,
-      roughness: 0.2,
+      color: 0xdc342b,
+      emissive: 0xdc342b,
+      emissiveIntensity: 0.95,
+      roughness: 0.4,
     })
   );
 
-  // --- 3. Central Arena Perimeter Ring with Open 29m North & South Circuit Portals! ---
+  // --- 3. Central Arena Perimeter Concrete Jersey Walls + Catch-Fence with Open North/South Portals ---
   const barrierRadius = 76;
   const wallSegments = 16;
   const boundaryPts: Array<[number, number]> = [];
   const wallLen = 2 * barrierRadius * Math.sin(Math.PI / wallSegments) + 0.6;
   const wallGeo = track(new THREE.BoxGeometry(wallLen, 1.35, 1.4));
-  const topStripGeo = track(new THREE.BoxGeometry(wallLen * 0.48, 0.22, 1.46));
+  const topStripGeo = track(new THREE.BoxGeometry(wallLen * 0.48, 0.2, 1.44));
+  const arenaFenceGeo = track(new THREE.PlaneGeometry(wallLen, 1.85));
+  const fencePostGeo = track(new THREE.CylinderGeometry(0.06, 0.07, 1.95, 6));
 
   // Rotate segment layout by PI/16 so segment midpoints align flush with exact North (-Z) and South (+Z)
   const angleShift = Math.PI / wallSegments;
@@ -742,9 +1106,21 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     group.add(wallMesh);
 
     const strip = new THREE.Mesh(topStripGeo, i % 2 === 0 ? redStripMat : whiteStripMat);
-    strip.position.set(wx, 1.29, wz);
+    strip.position.set(wx, 1.32, wz);
     strip.rotation.y = rotY;
     group.add(strip);
+
+    // Motorsport steel catch-fence rising cleanly above the concrete barrier
+    const fenceMesh = new THREE.Mesh(arenaFenceGeo, catchFenceMat);
+    fenceMesh.position.set(wx, 2.28, wz);
+    fenceMesh.rotation.y = rotY;
+    group.add(fenceMesh);
+
+    const postX0 = Math.cos(a0) * barrierRadius;
+    const postZ0 = Math.sin(a0) * barrierRadius;
+    const postMesh = new THREE.Mesh(fencePostGeo, galvanizedPostMat);
+    postMesh.position.set(postX0, 2.3, postZ0);
+    group.add(postMesh);
 
     walls.push({
       x: wx,
@@ -762,30 +1138,39 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   const connectorAsphaltGeo = track(new THREE.PlaneGeometry(circuit.portalHalfWidthM * 2 + 1.2, 74));
   connectorAsphaltGeo.rotateX(-Math.PI / 2);
   const paintLineMat = track(
-    new THREE.MeshBasicMaterial({
-      color: 0xd8dee8,
+    new THREE.MeshStandardMaterial({
+      color: 0xdce1e8,
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0.1,
       transparent: true,
-      opacity: 0.66,
+      opacity: 0.82,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     })
   );
   const clipZoneMat = track(
-    new THREE.MeshBasicMaterial({
-      color: 0xff3b30,
+    new THREE.MeshStandardMaterial({
+      color: 0xc8382e,
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0.1,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.38,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     })
   );
   const gridAccentMat = track(
-    new THREE.MeshBasicMaterial({
-      color: 0xe0241a,
+    new THREE.MeshStandardMaterial({
+      color: 0xc93028,
+      roughness: 0.88,
+      metalness: 0.0,
+      envMapIntensity: 0.1,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.84,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -888,31 +1273,42 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   }
 
   // --- 4. Full ~1.35 km Outer Drift Circuit (Asphalt, Shoulders, Edge Lines, 3D Kerbs, Chevrons, Walls) ---
-  const { albedo: circuitAlbedo, bump: circuitBump } = createAsphaltTextures(maxAnisotropy, 3, 1);
+  const {
+    albedo: circuitAlbedo,
+    bump: circuitBump,
+    roughness: circuitRough,
+  } = createAsphaltTextures(maxAnisotropy, 3, 1);
   track(circuitAlbedo);
   track(circuitBump);
+  track(circuitRough);
 
   const circuitAsphaltMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: circuitAlbedo,
       bumpMap: circuitBump,
-      bumpScale: 0.04,
-      roughness: 0.58,
-      metalness: 0.15,
+      bumpScale: 0.055,
+      roughnessMap: circuitRough,
+      roughness: 0.95,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
     })
   );
+  // Raked tan-grey pea-gravel runoff traps bordering the entire Outer Drift Circuit!
+  const gravelTex = track(createGravelTexture(maxAnisotropy));
   const shoulderMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x20242d,
-      roughness: 0.9,
-      metalness: 0.04,
+      color: 0xffffff,
+      map: gravelTex,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.08,
     })
   );
 
-  // Paved shoulder apron + main 26m-wide drift tarmac ribbon
+  // Raked gravel trap apron + main 26m-wide matte dry drift tarmac ribbon
   const apronGeo = track(
-    buildClosedRibbonGeometry(circuit.samples, -circuit.wallOffsetM, circuit.wallOffsetM, -0.025, 0.06)
+    buildClosedRibbonGeometry(circuit.samples, -circuit.wallOffsetM, circuit.wallOffsetM, -0.022, 0.08)
   );
   const apronMesh = new THREE.Mesh(apronGeo, shoulderMat);
   apronMesh.receiveShadow = true;
@@ -1026,6 +1422,80 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     group.add(wkMesh);
   }
 
+  // Baked Matte Rubber Drift-Line Grooves through every Outer Circuit corner (zero glare, authentic rubber marbling)
+  const grooveMatrices: THREE.Matrix4[] = [];
+  const tireWallMatrices: THREE.Matrix4[] = [];
+  for (let i = 0; i < circuit.samples.length; i++) {
+    const s = circuit.samples[i];
+    const absCurv = Math.abs(s.curvature);
+    if (absCurv > 0.0044) {
+      const outerSide = s.curvature > 0 ? 1 : -1;
+      const yaw = Math.atan2(s.tx, s.tz);
+      // Twin rear-tire scrubbed rubber drift arcs near the outer clipping line
+      for (const trackOff of [-0.95, 0.95]) {
+        const latOff = outerSide * (circuit.roadHalfWidthM * 0.46) + trackOff;
+        dummy.position.set(s.x + s.nx * latOff, 0.014, s.z + s.nz * latOff);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        grooveMatrices.push(dummy.matrix.clone());
+      }
+
+      // Protective stacked rubber tire-wall cushions lining outer hairpin concrete barriers
+      if (absCurv > 0.0068) {
+        const twX = s.x + s.nx * (circuit.wallOffsetM - 1.35) * outerSide;
+        const twZ = s.z + s.nz * (circuit.wallOffsetM - 1.35) * outerSide;
+        if (!(outerSide < 0 && Math.abs(twX) < circuit.portalHalfWidthM + 4 && Math.abs(twZ) > 95)) {
+          for (const stepAlong of [-1.8, 0, 1.8]) {
+            dummy.position.set(twX + s.tx * stepAlong, 0.56, twZ + s.tz * stepAlong);
+            dummy.rotation.set(0, yaw, 0);
+            dummy.scale.set(1, 1, 1);
+            dummy.updateMatrix();
+            tireWallMatrices.push(dummy.matrix.clone());
+          }
+        }
+      }
+    }
+  }
+
+  if (grooveMatrices.length > 0) {
+    const grooveGeo = track(new THREE.PlaneGeometry(0.68, 9.4));
+    grooveGeo.rotateX(-Math.PI / 2);
+    const grooveMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x15171b,
+        roughness: 0.96,
+        metalness: 0.0,
+        envMapIntensity: 0.05,
+        transparent: true,
+        opacity: 0.34,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
+    );
+    const grooveInst = new THREE.InstancedMesh(grooveGeo, grooveMat, grooveMatrices.length);
+    grooveMatrices.forEach((m, idx) => grooveInst.setMatrixAt(idx, m));
+    grooveInst.computeBoundingSphere();
+    group.add(grooveInst);
+  }
+
+  if (tireWallMatrices.length > 0) {
+    const tireWallGeo = track(new THREE.CylinderGeometry(0.56, 0.58, 1.12, 12));
+    const tireWallMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x1c1f24,
+        roughness: 0.92,
+        metalness: 0.04,
+        envMapIntensity: 0.08,
+      })
+    );
+    const tireWallInst = new THREE.InstancedMesh(tireWallGeo, tireWallMat, tireWallMatrices.length);
+    tireWallMatrices.forEach((m, idx) => tireWallInst.setMatrixAt(idx, m));
+    tireWallInst.computeBoundingSphere();
+    group.add(tireWallInst);
+  }
+
   if (chevronBoards.length > 0) {
     const chevronTex = track(createCornerChevronBoardTexture(maxAnisotropy));
     const chevronMat = track(
@@ -1050,12 +1520,31 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     group.add(chevMesh);
   }
 
-  // Instanced Circuit Guardrails + Top Accent Rail + Exact Rapier Wall Colliders
+  // Instanced Circuit Concrete Jersey Walls + Catch-Fence + Top Accent Rail + Exact Rapier Wall Colliders
   const cWallGeo = track(new THREE.BoxGeometry(1, 1.35, 1.2));
-  const cRailGeo = track(new THREE.BoxGeometry(1, 0.22, 1.28));
+  const cRailGeo = track(new THREE.BoxGeometry(1, 0.18, 1.26));
+  const cFenceGeo = track(new THREE.PlaneGeometry(1, 1.75));
+  const cFenceTex = track(createCatchFenceTexture(maxAnisotropy));
+  cFenceTex.repeat.set(2, 1.5);
+  const cFenceMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xc2cad4,
+      map: cFenceTex,
+      transparent: true,
+      opacity: 0.64,
+      side: THREE.DoubleSide,
+      roughness: 0.78,
+      metalness: 0.2,
+      envMapIntensity: 0.14,
+      depthWrite: false,
+    })
+  );
   const circuitWallInst = new THREE.InstancedMesh(cWallGeo, barrierMat, circuit.walls.length);
+  circuitWallInst.receiveShadow = true;
   const redRails: THREE.Matrix4[] = [];
   const whiteRails: THREE.Matrix4[] = [];
+  const outerFenceMats: THREE.Matrix4[] = [];
+  const fencePostMats: THREE.Matrix4[] = [];
 
   circuit.walls.forEach((w, idx) => {
     dummy.position.set(w.x, 0.675, w.z);
@@ -1064,12 +1553,28 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     dummy.updateMatrix();
     circuitWallInst.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(w.x, 1.29, w.z);
+    dummy.position.set(w.x, 1.32, w.z);
     dummy.updateMatrix();
     if (idx % 2 === 0) {
       redRails.push(dummy.matrix.clone());
     } else {
       whiteRails.push(dummy.matrix.clone());
+    }
+
+    if (w.side === 'outer') {
+      dummy.position.set(w.x, 2.24, w.z);
+      dummy.rotation.set(0, w.rotY, 0);
+      dummy.scale.set(w.length, 1, 1);
+      dummy.updateMatrix();
+      outerFenceMats.push(dummy.matrix.clone());
+
+      if (idx % 2 === 0) {
+        dummy.position.set(w.x, 2.26, w.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        fencePostMats.push(dummy.matrix.clone());
+      }
     }
 
     walls.push({
@@ -1096,6 +1601,84 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     whiteRails.forEach((m, idx) => wMesh.setMatrixAt(idx, m));
     wMesh.computeBoundingSphere();
     group.add(wMesh);
+  }
+  if (outerFenceMats.length > 0) {
+    const fMesh = new THREE.InstancedMesh(cFenceGeo, cFenceMat, outerFenceMats.length);
+    outerFenceMats.forEach((m, idx) => fMesh.setMatrixAt(idx, m));
+    fMesh.computeBoundingSphere();
+    group.add(fMesh);
+  }
+  if (fencePostMats.length > 0) {
+    const fpMesh = new THREE.InstancedMesh(fencePostGeo, galvanizedPostMat, fencePostMats.length);
+    fencePostMats.forEach((m, idx) => fpMesh.setMatrixAt(idx, m));
+    fpMesh.computeBoundingSphere();
+    group.add(fpMesh);
+  }
+
+  // Real-world braking / drift-initiation distance marker boards (150m, 100m, 50m) approaching key turns
+  const distLabels = ['150', '100', '50'];
+  const distMats = distLabels.map((lbl) => {
+    const t = track(createDistanceBoardTexture(maxAnisotropy, lbl));
+    return track(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: t,
+        roughness: 0.82,
+        metalness: 0.0,
+        envMapIntensity: 0.12,
+      })
+    );
+  });
+  const distBoardGeo = track(new THREE.BoxGeometry(1.5, 1.1, 0.12));
+  const distPostGeo = track(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6));
+  const cornerApproachStarts = [6, 36, 72, 110];
+  for (const startIdx of cornerApproachStarts) {
+    for (let d = 0; d < 3; d++) {
+      const s = circuit.samples[(startIdx + d * 3) % circuit.samples.length];
+      const bx = s.x + s.nx * (circuit.roadHalfWidthM + 2.4);
+      const bz = s.z + s.nz * (circuit.roadHalfWidthM + 2.4);
+      const rotY = Math.atan2(-s.tx, -s.tz);
+      const board = new THREE.Mesh(distBoardGeo, distMats[d]);
+      board.position.set(bx, 1.35, bz);
+      board.rotation.y = rotY;
+      group.add(board);
+      const post = new THREE.Mesh(distPostGeo, galvanizedPostMat);
+      post.position.set(bx, 0.72, bz);
+      group.add(post);
+    }
+  }
+
+  // Trackside matte vinyl motorsport sponsor boards along outer straight barriers
+  const sponsorConfigs: Array<[string, string, string, string]> = [
+    ['APEX TIRES', 'SEMI-SLICK COMPOUND', '#161b24', '#c9342c'],
+    ['TOUGE SPEC', 'COILOVER SUSPENSION', '#1c2432', '#d89b28'],
+    ['FORGED LAB', 'MONOBLOCK WHEELS', '#181c22', '#3574c4'],
+    ['DRIFT GP', 'PRO CHAMPIONSHIP', '#1a1d24', '#c9342c'],
+  ];
+  const sponsorMats = sponsorConfigs.map(([b, s, bg, ac]) => {
+    const tex = track(createSponsorBoardTexture(maxAnisotropy, b, s, bg, ac));
+    return track(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: tex,
+        roughness: 0.84,
+        metalness: 0.0,
+        envMapIntensity: 0.1,
+      })
+    );
+  });
+  const sponsorGeo = track(new THREE.BoxGeometry(7.2, 1.3, 0.16));
+  for (let i = 0; i < 16; i++) {
+    const idx = Math.floor((i / 16) * circuit.samples.length);
+    const s = circuit.samples[idx];
+    if (Math.abs(s.curvature) > 0.0062) continue; // Keep chevrons on tight turns, sponsors on straights/sweepers
+    const sx = s.x + s.nx * (circuit.wallOffsetM - 0.65);
+    const sz = s.z + s.nz * (circuit.wallOffsetM - 0.65);
+    const rotY = Math.atan2(-s.nx, -s.nz);
+    const sm = new THREE.Mesh(sponsorGeo, sponsorMats[i % sponsorMats.length]);
+    sm.position.set(sx, 1.92, sz);
+    sm.rotation.y = rotY;
+    group.add(sm);
   }
 
   // Minimap centerline ribbon for the Outer Drift Circuit
@@ -1319,7 +1902,7 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   const floodLampGeo = track(new THREE.BoxGeometry(3.4, 0.72, 0.2));
 
   const floodHaloTex = track(
-    createGlowHaloTexture('rgba(255, 240, 212, 0.78)', 'rgba(255, 198, 134, 0.24)')
+    createGlowHaloTexture('rgba(255, 240, 212, 0.52)', 'rgba(255, 206, 152, 0.14)')
   );
   const floodHaloMat = track(
     new THREE.SpriteMaterial({
@@ -1327,11 +1910,28 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      opacity: 0.72,
+      opacity: 0.24,
     })
   );
 
+  // Subtle Night-only stadium overhead light wash (NormalBlending, ZERO Day/Dusk ground glare!)
+  const floodPoolTex = track(
+    createGlowHaloTexture('rgba(255, 232, 198, 0.28)', 'rgba(255, 210, 160, 0.08)')
+  );
+  const floodPoolMat = track(
+    new THREE.MeshBasicMaterial({
+      map: floodPoolTex,
+      transparent: true,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      opacity: 0.0,
+    })
+  );
+  const floodPoolGeo = track(new THREE.PlaneGeometry(36, 36));
+  floodPoolGeo.rotateX(-Math.PI / 2);
+
   const floodHalos: THREE.Sprite[] = [];
+  const floodGroundPools: THREE.Mesh[] = [];
   const addFloodMast = (mx: number, mz: number, lookX: number, lookZ: number) => {
     const mast = new THREE.Group();
     mast.position.set(mx, 0, mz);
@@ -1348,12 +1948,23 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     lamp.rotation.x = 0.32;
     mast.add(lamp);
 
-    // Soft glowing twilight/night stadium floodlight halo bloom
+    // Subtle realistic halide lamp glow (Night & Dusk only)
     const halo = new THREE.Sprite(floodHaloMat);
-    halo.position.set(0, 21.55, 1.2);
-    halo.scale.set(12.5, 9.2, 1);
+    halo.position.set(0, 21.55, 1.1);
+    halo.scale.set(7.4, 5.2, 1);
     mast.add(halo);
     floodHalos.push(halo);
+
+    // Subtle warm tarmac illumination beneath masts at Night only
+    const dx = lookX - mx;
+    const dz = lookZ - mz;
+    const dist = Math.hypot(dx, dz) || 1;
+    const poolOffset = Math.min(18, dist * 0.34);
+    const pool = new THREE.Mesh(floodPoolGeo, floodPoolMat);
+    pool.position.set(mx + (dx / dist) * poolOffset, 0.015, mz + (dz / dist) * poolOffset);
+    pool.renderOrder = 1;
+    group.add(pool);
+    floodGroundPools.push(pool);
 
     group.add(mast);
   };
@@ -1371,6 +1982,316 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       s.z
     );
   }
+
+  // --- 7B. Real Motorsport Facility Architecture (Pit Garage, Race Control Tower, Grandstands & Trackside Pines) ---
+  const buildingWallMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xc2c7ce,
+      roughness: 0.9,
+      metalness: 0.02,
+      envMapIntensity: 0.14,
+    })
+  );
+  const darkRoofMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x2c323b,
+      roughness: 0.78,
+      metalness: 0.22,
+      envMapIntensity: 0.18,
+    })
+  );
+  const bayInteriorMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x161920,
+      roughness: 0.94,
+      metalness: 0.05,
+      envMapIntensity: 0.08,
+    })
+  );
+  const towerGlassMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x28384a,
+      roughness: 0.35,
+      metalness: 0.25,
+      envMapIntensity: 0.45,
+    })
+  );
+
+  // West Paddock Pit Garage Building + Elevated Race Control Tower (safely outside Arena wall at x=-95)
+  const pitComplex = new THREE.Group();
+  pitComplex.position.set(-96, 0, -10);
+  pitComplex.rotation.y = Math.PI / 2;
+
+  const pitMainBody = new THREE.Mesh(track(new THREE.BoxGeometry(42, 6.4, 12)), buildingWallMat);
+  pitMainBody.position.set(0, 3.2, 0);
+  pitMainBody.castShadow = true;
+  pitMainBody.receiveShadow = true;
+  pitComplex.add(pitMainBody);
+
+  const pitFascia = new THREE.Mesh(track(new THREE.BoxGeometry(42.4, 1.1, 12.6)), redStripMat);
+  pitFascia.position.set(0, 6.2, 0.2);
+  pitComplex.add(pitFascia);
+
+  const pitAwning = new THREE.Mesh(track(new THREE.BoxGeometry(42.8, 0.36, 4.6)), darkRoofMat);
+  pitAwning.position.set(0, 5.2, 7.8);
+  pitComplex.add(pitAwning);
+
+  const pitBayGeo = track(new THREE.BoxGeometry(5.6, 3.8, 0.4));
+  for (let b = 0; b < 5; b++) {
+    const bay = new THREE.Mesh(pitBayGeo, bayInteriorMat);
+    bay.position.set(-14.4 + b * 7.2, 1.9, 5.92);
+    pitComplex.add(bay);
+  }
+
+  // Race Control Observation Tower above the pit complex
+  const towerBase = new THREE.Mesh(track(new THREE.BoxGeometry(10.5, 6.2, 8.2)), concreteSolidMat);
+  towerBase.position.set(12, 9.5, -0.5);
+  pitComplex.add(towerBase);
+  const towerGlass = new THREE.Mesh(track(new THREE.BoxGeometry(10.8, 2.4, 8.5)), towerGlassMat);
+  towerGlass.position.set(12, 10.6, -0.5);
+  pitComplex.add(towerGlass);
+  const towerRoof = new THREE.Mesh(track(new THREE.BoxGeometry(12.2, 0.48, 9.6)), darkRoofMat);
+  towerRoof.position.set(12, 12.8, -0.5);
+  pitComplex.add(towerRoof);
+
+  const pitBannerTex = track(createGantryBannerTexture(maxAnisotropy, 'APEX MOTORSPORT · PADDOCK'));
+  const pitBannerMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: pitBannerTex,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.1,
+    })
+  );
+  const pitSign = new THREE.Mesh(track(new THREE.BoxGeometry(22, 2.1, 0.22)), pitBannerMat);
+  pitSign.position.set(-4, 7.6, 6.1);
+  pitComplex.add(pitSign);
+  group.add(pitComplex);
+
+  // Reusable Covered Spectator Grandstand Builder (East Arena + North Start/Finish Straight)
+  const seatRedMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xb8352d,
+      roughness: 0.84,
+      metalness: 0.0,
+      envMapIntensity: 0.1,
+    })
+  );
+  const seatBlueMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x35537a,
+      roughness: 0.84,
+      metalness: 0.0,
+      envMapIntensity: 0.1,
+    })
+  );
+  const buildGrandstand = (gx: number, gz: number, rotY: number, width: number) => {
+    const gs = new THREE.Group();
+    gs.position.set(gx, 0, gz);
+    gs.rotation.y = rotY;
+    const tiers = 7;
+    for (let t = 0; t < tiers; t++) {
+      const step = new THREE.Mesh(
+        track(new THREE.BoxGeometry(width, 0.85, 1.35)),
+        t % 2 === 0 ? concreteSolidMat : buildingWallMat
+      );
+      step.position.set(0, 0.42 + t * 0.82, -t * 1.15);
+      step.receiveShadow = true;
+      gs.add(step);
+
+      const bench = new THREE.Mesh(
+        track(new THREE.BoxGeometry(width - 0.6, 0.24, 0.5)),
+        t % 3 === 0 ? seatRedMat : seatBlueMat
+      );
+      bench.position.set(0, 0.96 + t * 0.82, -t * 1.15 + 0.1);
+      gs.add(bench);
+    }
+    // Back concrete support wall & cantilevered canopy roof
+    const backWall = new THREE.Mesh(
+      track(new THREE.BoxGeometry(width, 7.4, 0.55)),
+      concreteSolidMat
+    );
+    backWall.position.set(0, 3.7, -tiers * 1.15);
+    gs.add(backWall);
+
+    const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(width + 1.2, 0.34, 10.6)), darkRoofMat);
+    canopy.position.set(0, 8.6, -tiers * 0.55);
+    canopy.rotation.x = 0.09;
+    gs.add(canopy);
+
+    const colGeo = track(new THREE.BoxGeometry(0.45, 8.6, 0.45));
+    for (let c = -2; c <= 2; c++) {
+      const col = new THREE.Mesh(colGeo, trussMat);
+      col.position.set((c / 2) * (width * 0.44), 4.3, -tiers * 1.15);
+      gs.add(col);
+    }
+    group.add(gs);
+  };
+
+  buildGrandstand(96, -12, -Math.PI / 2, 40); // East Arena Grandstand facing West onto central pad
+  buildGrandstand(24, -171, 0, 48); // North Start/Finish Main Grandstand facing South onto start line
+  buildGrandstand(-28, 172, Math.PI, 42); // South Back-Straight Grandstand facing North
+
+  // Instanced Realistic Trackside Evergreen Pines & Cedar Trees (Infield + Outer Foothills)
+  const treePositions: Array<{ x: number; z: number; scale: number; rotY: number }> = [];
+  let treeSeed = 54321;
+  const tRand = () => {
+    treeSeed = (treeSeed * 16807) % 2147483647;
+    return (treeSeed - 1) / 2147483646;
+  };
+  const isClearForTree = (tx: number, tz: number): boolean => {
+    const r = Math.hypot(tx, tz);
+    // Keep clear of Central Arena pad, Pit Complex, East Grandstand & North/South Connectors
+    if (r < 88) return false;
+    if (Math.abs(tx) < 26 && Math.abs(tz) < 168) return false;
+    if (Math.abs(tx + 96) < 24 && Math.abs(tz + 10) < 30) return false;
+    if (Math.abs(tx - 96) < 20 && Math.abs(tz + 12) < 28) return false;
+    if (Math.abs(tx - 24) < 32 && Math.abs(tz + 171) < 16) return false;
+    if (Math.abs(tx + 28) < 28 && Math.abs(tz - 172) < 16) return false;
+    // Keep strictly outside the entire Outer Drift Circuit corridor (road + gravel + walls + margin)
+    const minCircuitClearance = circuit.wallOffsetM + 9.5;
+    for (let i = 0; i < circuit.samples.length; i += 2) {
+      const s = circuit.samples[i];
+      if (Math.hypot(tx - s.x, tz - s.z) < minCircuitClearance) return false;
+    }
+    return true;
+  };
+
+  for (let attempt = 0; attempt < 950 && treePositions.length < 155; attempt++) {
+    const angle = tRand() * Math.PI * 2;
+    // Mix of infield trees (r = 92..135) and outer perimeter forest clusters (r = 180..310)
+    const inInfield = attempt % 3 === 0;
+    const radius = inInfield ? 92 + tRand() * 44 : 182 + tRand() * 128;
+    const tx = Math.cos(angle) * radius;
+    const tz = Math.sin(angle) * radius;
+    if (isClearForTree(tx, tz)) {
+      treePositions.push({
+        x: tx,
+        z: tz,
+        scale: 0.75 + tRand() * 0.72,
+        rotY: tRand() * Math.PI * 2,
+      });
+    }
+  }
+
+  const trunkGeo = track(new THREE.CylinderGeometry(0.24, 0.42, 3.8, 7));
+  const trunkMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x4c3b2c,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.06,
+    })
+  );
+
+  // Sculpted organic rounded canopy lobes (zero sharp low-poly triangles!)
+  const makeOrganicCrown = (radius: number, sx: number, sy: number, sz: number, seed: number) => {
+    const geo = new THREE.DodecahedronGeometry(radius, 1);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const wobble = 1 + 0.14 * Math.sin(vx * 1.9 + seed) * Math.cos(vz * 1.7 - vy * 1.4);
+      pos.setXYZ(i, vx * sx * wobble, vy * sy * wobble, vz * sz * wobble);
+    }
+    geo.computeVertexNormals();
+    return track(geo);
+  };
+
+  const crownBaseGeo = makeOrganicCrown(2.45, 1.16, 0.78, 1.12, 1.3);
+  const crownMidGeo = makeOrganicCrown(1.95, 1.08, 0.84, 1.04, 3.7);
+  const crownTopGeo = makeOrganicCrown(1.42, 1.0, 0.88, 1.0, 6.1);
+
+  const foliageBaseMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.06,
+    })
+  );
+  const foliageTopMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.07,
+    })
+  );
+
+  const treeCount = Math.max(1, treePositions.length);
+  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+  const canopyBaseInst = new THREE.InstancedMesh(crownBaseGeo, foliageBaseMat, treeCount);
+  const canopyMidInst = new THREE.InstancedMesh(crownMidGeo, foliageBaseMat, treeCount);
+  const canopyTopInst = new THREE.InstancedMesh(crownTopGeo, foliageTopMat, treeCount);
+
+  // Natural Japanese hillside palette: deep cedar, olive oak, moss pine & warm autumn cypress accents
+  const foliagePalette = [
+    new THREE.Color(0x2d442a),
+    new THREE.Color(0x364f31),
+    new THREE.Color(0x3f5835),
+    new THREE.Color(0x475e38),
+    new THREE.Color(0x304734),
+    new THREE.Color(0x4f5c35),
+  ];
+  const crownColor = new THREE.Color();
+
+  treePositions.forEach((tr, idx) => {
+    const s = tr.scale;
+    const baseHue = foliagePalette[idx % foliagePalette.length];
+
+    dummy.position.set(tr.x, 1.8 * s, tr.z);
+    dummy.rotation.set(0, tr.rotY, 0);
+    dummy.scale.set(s, s, s);
+    dummy.updateMatrix();
+    trunkInst.setMatrixAt(idx, dummy.matrix);
+
+    // Lower wide organic foliage cluster
+    dummy.position.set(tr.x + Math.cos(tr.rotY) * 0.35 * s, 4.35 * s, tr.z + Math.sin(tr.rotY) * 0.35 * s);
+    dummy.rotation.set(0.08, tr.rotY, 0.05);
+    dummy.scale.set(s * 1.06, s * 0.96, s * 1.02);
+    dummy.updateMatrix();
+    canopyBaseInst.setMatrixAt(idx, dummy.matrix);
+    crownColor.copy(baseHue).multiplyScalar(0.92);
+    canopyBaseInst.setColorAt(idx, crownColor);
+
+    // Mid offset canopy cluster for natural asymmetric silhouette
+    dummy.position.set(
+      tr.x - Math.cos(tr.rotY + 1.1) * 0.52 * s,
+      5.85 * s,
+      tr.z - Math.sin(tr.rotY + 1.1) * 0.52 * s
+    );
+    dummy.rotation.set(-0.06, tr.rotY + 1.8, -0.04);
+    dummy.scale.set(s * 1.0, s * 1.02, s * 0.98);
+    dummy.updateMatrix();
+    canopyMidInst.setMatrixAt(idx, dummy.matrix);
+    crownColor.copy(baseHue).multiplyScalar(1.04);
+    canopyMidInst.setColorAt(idx, crownColor);
+
+    // Sunlit upper crown tuft
+    dummy.position.set(
+      tr.x + Math.sin(tr.rotY) * 0.25 * s,
+      7.15 * s,
+      tr.z + Math.cos(tr.rotY) * 0.25 * s
+    );
+    dummy.rotation.set(0.04, tr.rotY + 3.2, 0.06);
+    dummy.scale.set(s * 0.95, s * 1.05, s * 0.95);
+    dummy.updateMatrix();
+    canopyTopInst.setMatrixAt(idx, dummy.matrix);
+    crownColor.copy(baseHue).multiplyScalar(1.16);
+    canopyTopInst.setColorAt(idx, crownColor);
+  });
+  if (canopyBaseInst.instanceColor) canopyBaseInst.instanceColor.needsUpdate = true;
+  if (canopyMidInst.instanceColor) canopyMidInst.instanceColor.needsUpdate = true;
+  if (canopyTopInst.instanceColor) canopyTopInst.instanceColor.needsUpdate = true;
+
+  trunkInst.computeBoundingSphere();
+  canopyBaseInst.computeBoundingSphere();
+  canopyMidInst.computeBoundingSphere();
+  canopyTopInst.computeBoundingSphere();
+  group.add(trunkInst, canopyBaseInst, canopyMidInst, canopyTopInst);
 
   // --- 8. Live Physics-Destructible Map Props (Cones, Drift Barrels, Tyre Stacks & Trackside Bollards) ---
   const destructibleProps: DestructiblePropSpec[] = [];
@@ -1708,6 +2629,18 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       roughness: 0.2,
     })
   );
+  const underPoolMat = track(
+    new THREE.MeshBasicMaterial({
+      map: floodPoolTex,
+      transparent: true,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      opacity: 0.0,
+    })
+  );
+  const underPoolGeo = track(new THREE.PlaneGeometry(13.2, 7.6));
+  underPoolGeo.rotateX(-Math.PI / 2);
+  const underGroundPools: THREE.Mesh[] = [];
   const containerCornerGeo = track(new THREE.BoxGeometry(0.32, 0.32, 0.32));
   const containerRibGeo = track(new THREE.BoxGeometry(0.16, 2.22, 0.08));
 
@@ -1921,6 +2854,13 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     tunnelLamp.position.set(0, clearanceY - 0.04, 0);
     gateGroup.add(tunnelLamp);
 
+    // Warm overhead underpass light pool illuminating the drift lane beneath the container
+    const underPool = new THREE.Mesh(underPoolGeo, underPoolMat);
+    underPool.position.set(0, 0.017, 0);
+    underPool.renderOrder = 1;
+    gateGroup.add(underPool);
+    underGroundPools.push(underPool);
+
     for (const sz of [-1, 1]) {
       const clearanceTrim = new THREE.Mesh(
         track(new THREE.BoxGeometry(11.6, 0.1, 0.12)),
@@ -2015,6 +2955,21 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     const halosVisible = preset.floodHaloOpacity > 0.02;
     for (let i = 0; i < floodHalos.length; i++) {
       floodHalos[i].visible = halosVisible;
+    }
+
+    // Gentle Night-only ground light pools (completely off in Day & Dusk so tarmac stays glare-free!)
+    const floodPoolOpacity = preset.id === 'night' ? 0.22 : 0.0;
+    floodPoolMat.opacity = floodPoolOpacity;
+    const poolsVisible = floodPoolOpacity > 0.02;
+    for (let i = 0; i < floodGroundPools.length; i++) {
+      floodGroundPools[i].visible = poolsVisible;
+    }
+
+    const underPoolOpacity = preset.id === 'night' ? 0.2 : 0.0;
+    underPoolMat.opacity = underPoolOpacity;
+    const underPoolsVisible = underPoolOpacity > 0.02;
+    for (let i = 0; i < underGroundPools.length; i++) {
+      underGroundPools[i].visible = underPoolsVisible;
     }
 
     underGlowMat.emissiveIntensity = preset.underGlowEmissive;

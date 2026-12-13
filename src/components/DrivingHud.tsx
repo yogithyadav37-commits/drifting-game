@@ -112,8 +112,11 @@ export function DrivingHud({
   const carHeadingDeg = (telemetry.headingRad * 180) / Math.PI;
   const nextZone: SpawnZone = telemetry.activeZone === 'circuit' ? 'arena' : 'circuit';
   const { damage } = telemetry;
+  const repairProgress = telemetry.repairProgress ?? 0;
+  const isRepairing = repairProgress > 0.005;
+  const repairPct = Math.min(100, Math.round(repairProgress * 100));
   const integrityPct = Math.max(0, Math.round((1 - damage.overall) * 100));
-  const showDamageCard = damage.overall > 0.01 || telemetry.propsSmashed > 0;
+  const showDamageCard = damage.overall > 0.01 || telemetry.propsSmashed > 0 || isRepairing;
   const zoneColor = (val: number) =>
     val > 0.65 ? '#FF3B30' : val > 0.25 ? '#FF9F0A' : 'rgba(242,244,248,0.22)';
 
@@ -252,34 +255,58 @@ export function DrivingHud({
             {showDamageCard && (
               <div
                 data-testid="hud-damage-card"
-                className="bg-[#0A0B0E]/84 border border-white/12 px-3 py-2 min-w-[146px] pointer-events-auto"
+                className={`bg-[#0A0B0E]/84 border px-3 py-2 min-w-[152px] pointer-events-auto transition-colors ${
+                  isRepairing ? 'border-[#22E6A8]/70' : 'border-white/12'
+                }`}
               >
                 <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.16em]">
-                  <span className="text-[#7E8796]">CHASSIS</span>
+                  <span className={isRepairing ? 'text-[#22E6A8]' : 'text-[#7E8796]'}>
+                    {isRepairing ? 'REPAIRING' : 'CHASSIS'}
+                  </span>
                   <span
                     data-testid="hud-integrity-pct"
                     className={`font-bold tabular-nums ${
-                      integrityPct < 60 ? 'text-[#FF3B30]' : 'text-[#F2F4F8]'
+                      isRepairing
+                        ? 'text-[#22E6A8]'
+                        : integrityPct < 60
+                          ? 'text-[#FF3B30]'
+                          : 'text-[#F2F4F8]'
                     }`}
                   >
-                    {integrityPct}%
+                    {isRepairing ? `${repairPct}%` : `${integrityPct}%`}
                   </span>
                 </div>
-                <div className="w-full h-1 bg-white/10 mt-1 overflow-hidden">
+                <div className="w-full h-1.5 bg-white/10 mt-1 overflow-hidden">
                   <div
-                    className="h-full transition-all duration-150"
+                    className="h-full transition-all duration-75"
                     style={{
-                      width: `${integrityPct}%`,
-                      backgroundColor: integrityPct < 60 ? '#FF3B30' : '#F2F4F8',
+                      width: `${isRepairing ? repairPct : integrityPct}%`,
+                      backgroundColor: isRepairing
+                        ? '#22E6A8'
+                        : integrityPct < 60
+                          ? '#FF3B30'
+                          : '#F2F4F8',
                     }}
                   />
                 </div>
                 <div className="flex items-center justify-between mt-1.5 text-[9px] font-mono text-[#7E8796]">
                   <div className="flex items-center gap-1" title="Front / Rear / Left / Right chassis zones">
-                    <span className="inline-block w-2 h-2" style={{ backgroundColor: zoneColor(damage.front) }} />
-                    <span className="inline-block w-2 h-2" style={{ backgroundColor: zoneColor(damage.rear) }} />
-                    <span className="inline-block w-2 h-2" style={{ backgroundColor: zoneColor(damage.left) }} />
-                    <span className="inline-block w-2 h-2" style={{ backgroundColor: zoneColor(damage.right) }} />
+                    <span
+                      className="inline-block w-2 h-2"
+                      style={{ backgroundColor: isRepairing ? '#22E6A8' : zoneColor(damage.front) }}
+                    />
+                    <span
+                      className="inline-block w-2 h-2"
+                      style={{ backgroundColor: isRepairing ? '#22E6A8' : zoneColor(damage.rear) }}
+                    />
+                    <span
+                      className="inline-block w-2 h-2"
+                      style={{ backgroundColor: isRepairing ? '#22E6A8' : zoneColor(damage.left) }}
+                    />
+                    <span
+                      className="inline-block w-2 h-2"
+                      style={{ backgroundColor: isRepairing ? '#22E6A8' : zoneColor(damage.right) }}
+                    />
                   </div>
                   {telemetry.propsSmashed > 0 && (
                     <span data-testid="hud-props-smashed" className="text-[#B8C0CE] tabular-nums">
@@ -287,7 +314,7 @@ export function DrivingHud({
                     </span>
                   )}
                 </div>
-                {damage.overall > 0.01 && onRepair && (
+                {damage.overall > 0.01 && !isRepairing && onRepair && (
                   <button
                     type="button"
                     tabIndex={-1}
@@ -296,10 +323,10 @@ export function DrivingHud({
                       e.currentTarget.blur();
                       onRepair();
                     }}
-                    className="mt-1.5 w-full py-1 bg-[#1B2028] hover:bg-[#FF3B30] hover:text-[#0A0B0E] border border-white/15 flex items-center justify-center gap-1 text-[10px] font-mono font-bold uppercase tracking-[0.14em] text-[#F2F4F8] transition-colors cursor-pointer"
+                    className="mt-1.5 w-full py-1 bg-[#1B2028] hover:bg-[#22E6A8] hover:text-[#0A0B0E] border border-white/15 flex items-center justify-center gap-1 text-[10px] font-mono font-bold uppercase tracking-[0.14em] text-[#F2F4F8] transition-colors cursor-pointer"
                   >
                     <Wrench className="w-3 h-3" />
-                    <span>REPAIR</span>
+                    <span>[F] REPAIR</span>
                   </button>
                 )}
               </div>
@@ -307,8 +334,28 @@ export function DrivingHud({
           </div>
         </div>
 
-        {/* Top-Center: Dynamic Drift Angle Arc Gauge, Unbanked Score, Combo & Smash Callouts */}
-        <div className="flex flex-col items-center min-w-[236px]">
+        {/* Top-Center: Dynamic Drift Angle Arc Gauge, Unbanked Score, Combo, Repair & Smash Callouts */}
+        <div className="flex flex-col items-center gap-2 min-w-[236px]">
+          {isRepairing && (
+            <div
+              data-testid="hud-repair-banner"
+              className="bg-[#0A0B0E]/88 border-t-2 border-[#22E6A8] px-4 py-2 min-w-[236px]"
+            >
+              <div className="flex items-center justify-between gap-3 text-[10px] font-mono font-bold uppercase tracking-[0.16em]">
+                <span className="flex items-center gap-1.5 text-[#22E6A8]">
+                  <Wrench className="w-3 h-3" />
+                  <span>PIT REPAIR SCAN</span>
+                </span>
+                <span className="text-[#F2F4F8] tabular-nums">{repairPct}%</span>
+              </div>
+              <div className="w-full h-1.5 bg-white/12 mt-1.5 overflow-hidden">
+                <div
+                  className="h-full bg-[#22E6A8] transition-all duration-75"
+                  style={{ width: `${repairPct}%` }}
+                />
+              </div>
+            </div>
+          )}
           {showDriftBanner && (
             <div className="flex flex-col items-center gap-1.5">
               {drift.isDrifting ? (
@@ -550,6 +597,8 @@ export function DrivingHud({
           <span>SPACE HANDBRAKE</span>
           <span>·</span>
           <span>SHIFT CLUTCH KICK</span>
+          <span>·</span>
+          <span>F REPAIR</span>
           <span>·</span>
           <span>Q/E GEAR ({settings.transmission.toUpperCase()})</span>
           <span>·</span>

@@ -14,6 +14,7 @@ export interface KeyBindings {
   pause: string[];
   assistToggle: string[];
   timeOfDay: string[];
+  repair: string[];
 }
 
 export const DEFAULT_KEY_BINDINGS: KeyBindings = {
@@ -30,6 +31,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   pause: ['Escape', 'KeyP'],
   assistToggle: ['KeyT'],
   timeOfDay: ['KeyN'],
+  repair: ['KeyF'],
 };
 
 const PREVENT_DEFAULT_CODES = new Set([
@@ -139,6 +141,7 @@ export class InputHub {
         pauseJustPressed,
         assistToggleJustPressed: false,
         timeOfDayJustPressed: false,
+        repairJustPressed: false,
         source: this.activeSource,
       };
     }
@@ -177,6 +180,7 @@ export class InputHub {
     let cameraJustPressed = this.isAnyJustPressed(this.bindings.camera);
     let assistToggleJustPressed = this.isAnyJustPressed(this.bindings.assistToggle);
     const timeOfDayJustPressed = this.isAnyJustPressed(this.bindings.timeOfDay);
+    const repairJustPressed = this.isAnyJustPressed(this.bindings.repair);
     let pauseEdge = pauseJustPressed;
 
     // Gamepad API polling (standard Xbox/DualSense mapping; guarded against strict iframe Permissions-Policy)
@@ -246,6 +250,7 @@ export class InputHub {
       pauseJustPressed: pauseEdge,
       assistToggleJustPressed,
       timeOfDayJustPressed,
+      repairJustPressed,
       source: this.activeSource,
     };
   }

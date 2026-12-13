@@ -186,6 +186,7 @@ export class RapierVehicleWorld {
       bestLapSec: null,
       drift: this.driftState,
       damage: this.damageState,
+      repairProgress: 0,
       propsSmashed: 0,
       wheels: this.wheels.map((w) => ({
         id: w.id,

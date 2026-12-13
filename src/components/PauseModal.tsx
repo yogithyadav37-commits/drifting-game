@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Home, Play, RotateCcw } from 'lucide-react';
 import { ASSET_LEDGER } from '../game/assetLedger';
+import { CAR_REPLICA_ORDER, CAR_REPLICA_PROFILES } from '../game/carBodySculptor';
 import {
   GRAPHICS_QUALITY_ORDER,
   QUALITY_PRESETS,
@@ -63,6 +64,7 @@ export function PauseModal({
 }: PauseModalProps) {
   const [ledgerExpanded, setLedgerExpanded] = useState(false);
   const lowPreset = settings.graphicsQuality === 'low';
+  const activeCar = CAR_REPLICA_PROFILES[settings.carModel] ?? CAR_REPLICA_PROFILES.r34;
 
   return (
     <div
@@ -78,7 +80,7 @@ export function PauseModal({
               SESSION PAUSED
             </div>
             <h2 className="font-display text-2xl font-bold tracking-[0.12em] uppercase text-[#F2F4F8] mt-0.5">
-              KURODA RS-7 · {telemetry.activeZone === 'circuit' ? 'OUTER CIRCUIT' : 'PAD 01'}
+              {activeCar.displayName} · {telemetry.activeZone === 'circuit' ? 'OUTER CIRCUIT' : 'PAD 01'}
             </h2>
           </div>
           <div className="text-right">
@@ -91,10 +93,36 @@ export function PauseModal({
           </div>
         </div>
 
-        {/* Graphics, Lighting & Post-Processing */}
+        {/* Replica Car, Graphics, Lighting & Post-Processing */}
         <div className="mt-4 space-y-2.5">
           <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#7E8796]">
-            GRAPHICS & LIGHTING
+            DRIFT REPLICA & GRAPHICS
+          </div>
+
+          <div className="flex items-center justify-between bg-[#0A0B0E] border border-white/10 px-3.5 py-2.5">
+            <div>
+              <div className="text-xs font-medium text-[#F2F4F8]">Drift Car Replica</div>
+              <div className="text-[11px] text-[#7E8796]">
+                Switch JDM chassis live on track
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              {CAR_REPLICA_ORDER.map((carId) => (
+                <button
+                  key={carId}
+                  type="button"
+                  data-testid={`pause-car-${carId}`}
+                  onClick={() => onUpdateSettings({ carModel: carId })}
+                  className={`px-2.5 py-1 font-mono text-[11px] uppercase cursor-pointer ${
+                    settings.carModel === carId
+                      ? 'bg-[#FF3B30] text-[#0A0B0E] font-bold'
+                      : 'bg-[#1B2028] text-[#B8C0CE] hover:text-[#F2F4F8]'
+                  }`}
+                >
+                  {CAR_REPLICA_PROFILES[carId].badgeText}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex items-center justify-between bg-[#0A0B0E] border border-white/10 px-3.5 py-2.5">

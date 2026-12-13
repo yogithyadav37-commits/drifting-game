@@ -131,13 +131,30 @@ test('Audio bus mixer respects mute, pause, music toggle, and independent channe
   assert.equal(paused.masterGain, 0);
 });
 
-test('Procedural motorsport synth soundtrack stays warm and energizes filter during drifts', () => {
-  const idleStep = computeMusicStepParams(0, 0, false, 1);
+test('Procedural motorsport synth soundtrack stays warm, triggers snare backbeat & bar pad chords', () => {
+  const barStart = computeMusicStepParams(0, 0, false, 1);
+  const beatTwo = computeMusicStepParams(4, 90, false, 1);
   const driftStep = computeMusicStepParams(0, 130, true, 4);
 
-  assert.equal(idleStep.kickHit, true);
-  assert.ok(idleStep.bassFreqHz > 50 && idleStep.bassFreqHz < 90);
-  assert.ok(driftStep.filterCutoffHz > idleStep.filterCutoffHz);
+  assert.equal(barStart.kickHit, true);
+  assert.equal(barStart.snareHit, false);
+  assert.ok(Array.isArray(barStart.padChordHz) && barStart.padChordHz.length === 3);
+  assert.equal(beatTwo.snareHit, true);
+  assert.equal(beatTwo.padChordHz, null);
+  assert.ok(barStart.bassFreqHz > 50 && barStart.bassFreqHz < 90);
+  assert.ok(driftStep.filterCutoffHz > barStart.filterCutoffHz);
   assert.ok(driftStep.filterCutoffHz <= 1160);
 });
+
+test('Aerodynamic wind rush scales at speed and turbo air-spool stays warm below 860 Hz', () => {
+  const parked = computeEngineAudioParams({ ...BASE_TEL, speedKmh: 20, throttle: 0, rpm: 1000 });
+  const boosted = computeEngineAudioParams({ ...BASE_TEL, speedKmh: 160, throttle: 1, rpm: 7400 });
+
+  assert.equal(parked.windGain, 0);
+  assert.equal(parked.turboSpoolGain, 0);
+  assert.ok(boosted.windGain > 0.02);
+  assert.ok(boosted.turboSpoolGain > 0.015);
+  assert.ok(boosted.turboSpoolFreqHz <= 860, `turbo air spool must stay warm (<= 860 Hz), got ${boosted.turboSpoolFreqHz}`);
+});
+
 

@@ -81,6 +81,10 @@ export class ProceduralDriftAudio {
   private scrubGain: GainNode | null = null;
   private howlFilter: BiquadFilterNode | null = null;
   private howlGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+  private turboSpoolFilter: BiquadFilterNode | null = null;
+  private turboSpoolGain: GainNode | null = null;
   private noiseSource: AudioBufferSourceNode | null = null;
   private pinkNoiseBuffer: AudioBuffer | null = null;
 
@@ -281,6 +285,32 @@ export class ProceduralDriftAudio {
       this.howlFilter = howlFilter;
       this.howlGain = howlGain;
 
+      // Warm aerodynamic wind rush at speed -> sfxBus
+      const windFilter = ctx.createBiquadFilter();
+      windFilter.type = 'lowpass';
+      windFilter.frequency.value = 320;
+      windFilter.Q.value = 0.7;
+      const windGain = ctx.createGain();
+      windGain.gain.value = 0;
+      noiseSrc.connect(windFilter);
+      windFilter.connect(windGain);
+      windGain.connect(sfxBus);
+      this.windFilter = windFilter;
+      this.windGain = windGain;
+
+      // Subtle warm air-turbine spool breath (bandpass pink noise <= 860 Hz) -> engineBus
+      const turboSpoolFilter = ctx.createBiquadFilter();
+      turboSpoolFilter.type = 'bandpass';
+      turboSpoolFilter.frequency.value = 620;
+      turboSpoolFilter.Q.value = 2.2;
+      const turboSpoolGain = ctx.createGain();
+      turboSpoolGain.gain.value = 0;
+      noiseSrc.connect(turboSpoolFilter);
+      turboSpoolFilter.connect(turboSpoolGain);
+      turboSpoolGain.connect(engineBus);
+      this.turboSpoolFilter = turboSpoolFilter;
+      this.turboSpoolGain = turboSpoolGain;
+
       noiseSrc.start();
       this.noiseSource = noiseSrc;
 
@@ -348,7 +378,36 @@ export class ProceduralDriftAudio {
     bass.start(now);
     bass.stop(now + this.stepDurationSec);
 
-    // 3. Soft filtered hi-hat pulse
+    // 3. Punchy gated synth snare/clap on beats 2 & 4
+    if (step.snareHit) {
+      const snareNoise = this.ctx.createBufferSource();
+      snareNoise.buffer = this.pinkNoiseBuffer;
+      const sf = this.ctx.createBiquadFilter();
+      sf.type = 'bandpass';
+      sf.frequency.setValueAtTime(1180, now);
+      sf.Q.value = 1.25;
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.14, now);
+      sg.gain.exponentialRampToValueAtTime(0.0006, now + 0.12);
+      snareNoise.connect(sf);
+      sf.connect(sg);
+      sg.connect(this.musicFilter);
+      snareNoise.start(now, Math.random() * 1.4, 0.13);
+
+      const snareBody = this.ctx.createOscillator();
+      const sbg = this.ctx.createGain();
+      snareBody.type = 'triangle';
+      snareBody.frequency.setValueAtTime(195, now);
+      snareBody.frequency.exponentialRampToValueAtTime(115, now + 0.065);
+      sbg.gain.setValueAtTime(0.11, now);
+      sbg.gain.exponentialRampToValueAtTime(0.0006, now + 0.075);
+      snareBody.connect(sbg);
+      sbg.connect(this.musicFilter);
+      snareBody.start(now);
+      snareBody.stop(now + 0.08);
+    }
+
+    // 4. Soft filtered hi-hat pulse
     if (step.hatHit) {
       const hat = this.ctx.createBufferSource();
       hat.buffer = this.pinkNoiseBuffer;
@@ -365,7 +424,25 @@ export class ProceduralDriftAudio {
       hat.start(now, Math.random() * 1.4, 0.05);
     }
 
-    // 4. Atmospheric minor-key synth arpeggio pluck
+    // 5. Warm sustained D-minor analog synth pad chord on bar downbeats
+    if (step.padChordHz !== null) {
+      const padDur = this.stepDurationSec * 15.2;
+      for (let i = 0; i < step.padChordHz.length; i++) {
+        const padOsc = this.ctx.createOscillator();
+        const pg = this.ctx.createGain();
+        padOsc.type = i === 0 ? 'triangle' : 'sine';
+        padOsc.frequency.setValueAtTime(step.padChordHz[i], now);
+        pg.gain.setValueAtTime(0.0005, now);
+        pg.gain.linearRampToValueAtTime(0.052, now + 0.24);
+        pg.gain.exponentialRampToValueAtTime(0.0008, now + padDur);
+        padOsc.connect(pg);
+        pg.connect(this.musicFilter);
+        padOsc.start(now);
+        padOsc.stop(now + padDur + 0.04);
+      }
+    }
+
+    // 6. Atmospheric minor-key synth arpeggio pluck
     if (step.arpFreqHz !== null) {
       const arp = this.ctx.createOscillator();
       const ag = this.ctx.createGain();
@@ -646,11 +723,67 @@ export class ProceduralDriftAudio {
     this.prevThrottle = tel.throttle;
     this.prevGear = tel.gear;
 
-    // Dual-layer asphalt rubber scrub + soft warm tyre howl
+    // Dual-layer asphalt rubber scrub + soft warm tyre howl + speed wind & turbo air-spool
     this.scrubFilter?.frequency.setTargetAtTime(params.scrubFreqHz, now, 0.045);
     this.scrubGain?.gain.setTargetAtTime(params.scrubGain, now, 0.045);
     this.howlFilter?.frequency.setTargetAtTime(params.howlFreqHz, now, 0.05);
     this.howlGain?.gain.setTargetAtTime(params.howlGain, now, 0.05);
+    this.windFilter?.frequency.setTargetAtTime(params.windFreqHz, now, 0.08);
+    this.windGain?.gain.setTargetAtTime(params.windGain, now, 0.08);
+    this.turboSpoolFilter?.frequency.setTargetAtTime(params.turboSpoolFreqHz, now, 0.05);
+    this.turboSpoolGain?.gain.setTargetAtTime(params.turboSpoolGain * limiterGainScale, now, 0.05);
+  }
+
+  public triggerRepairSound(): void {
+    if (!this.ctx || !this.sfxBus || !this.pinkNoiseBuffer || this.mix.audioMuted) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Two crisp pneumatic pit-crew ratchet pulses (warm band-passed bursts, never harsh)
+    for (const offset of [0.0, 0.24]) {
+      const t0 = now + offset;
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.pinkNoiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(540, t0);
+      bp.frequency.exponentialRampToValueAtTime(860, t0 + 0.14);
+      bp.Q.value = 2.4;
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.18, t0 + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.16);
+      noise.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxBus);
+      noise.start(t0, Math.random() * 1.2, 0.17);
+    }
+
+    // 2. Smooth rising precision scan sweep + warm restored chime
+    const scanOsc = this.ctx.createOscillator();
+    const scanGain = this.ctx.createGain();
+    scanOsc.type = 'triangle';
+    scanOsc.frequency.setValueAtTime(220, now + 0.04);
+    scanOsc.frequency.exponentialRampToValueAtTime(480, now + 0.85);
+    scanGain.gain.setValueAtTime(0.001, now + 0.04);
+    scanGain.gain.linearRampToValueAtTime(0.075, now + 0.16);
+    scanGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.92);
+    scanOsc.connect(scanGain);
+    scanGain.connect(this.sfxBus);
+    scanOsc.start(now + 0.04);
+    scanOsc.stop(now + 0.95);
+
+    const chime = this.ctx.createOscillator();
+    const chimeGain = this.ctx.createGain();
+    chime.type = 'sine';
+    chime.frequency.setValueAtTime(523.25, now + 0.9); // Clean C5 confirmation note
+    chimeGain.gain.setValueAtTime(0.001, now + 0.9);
+    chimeGain.gain.linearRampToValueAtTime(0.09, now + 0.93);
+    chimeGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.26);
+    chime.connect(chimeGain);
+    chimeGain.connect(this.sfxBus);
+    chime.start(now + 0.9);
+    chime.stop(now + 1.28);
   }
 
   public dispose(): void {
