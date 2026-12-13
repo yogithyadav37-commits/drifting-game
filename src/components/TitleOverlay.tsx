@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ChevronRight, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
 import { ASSET_LEDGER } from '../game/assetLedger';
+import {
+  GRAPHICS_QUALITY_ORDER,
+  QUALITY_PRESETS,
+  TIME_OF_DAY_PRESETS,
+  nextTimeOfDay,
+} from '../game/graphicsPresets';
 import type { DrivingSettings } from '../game/types';
 
 interface TitleOverlayProps {
@@ -46,7 +52,7 @@ export function TitleOverlay({ settings, onStart, onUpdateSettings }: TitleOverl
       <div className="relative z-10 flex items-center justify-between">
         <div className="flex items-center gap-3 text-[11px] font-mono tracking-[0.22em] uppercase text-[#7E8796]">
           <span className="inline-block w-2 h-2 bg-[#FF3B30]" />
-          <span>PHASE 01 // DRIFT PHYSICS PROVING GROUND</span>
+          <span>PHASE 02 · GRAPHICS, LIGHTING, VFX & AUDIO</span>
         </div>
       </div>
 
@@ -114,7 +120,7 @@ export function TitleOverlay({ settings, onStart, onUpdateSettings }: TitleOverl
             <ChevronRight className="w-5 h-5 transition-transform duration-150 group-hover:translate-x-1" />
           </button>
 
-          {/* Compact Handling Pre-Check Toggles */}
+          {/* Compact Handling, Lighting & Quality Quick-Toggles */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -151,6 +157,40 @@ export function TitleOverlay({ settings, onStart, onUpdateSettings }: TitleOverl
                 {settings.transmission}
               </span>
             </button>
+
+            <button
+              type="button"
+              data-testid="title-lighting-toggle"
+              onClick={() =>
+                onUpdateSettings({ timeOfDay: nextTimeOfDay(settings.timeOfDay) })
+              }
+              className="flex items-center justify-between px-3 py-2.5 bg-[#13161C]/90 hover:bg-[#1B2028] border border-white/12 text-left cursor-pointer"
+            >
+              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#7E8796]">
+                LIGHTING
+              </span>
+              <span className="text-xs font-mono font-bold text-[#FF3B30] uppercase">
+                {TIME_OF_DAY_PRESETS[settings.timeOfDay].label}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="title-quality-toggle"
+              onClick={() => {
+                const idx = GRAPHICS_QUALITY_ORDER.indexOf(settings.graphicsQuality);
+                const next = GRAPHICS_QUALITY_ORDER[(idx + 1) % GRAPHICS_QUALITY_ORDER.length];
+                onUpdateSettings({ graphicsQuality: next });
+              }}
+              className="flex items-center justify-between px-3 py-2.5 bg-[#13161C]/90 hover:bg-[#1B2028] border border-white/12 text-left cursor-pointer"
+            >
+              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#7E8796]">
+                QUALITY
+              </span>
+              <span className="text-xs font-mono font-bold text-[#F2F4F8] uppercase">
+                {QUALITY_PRESETS[settings.graphicsQuality].label}
+              </span>
+            </button>
           </div>
 
           <button
@@ -167,7 +207,7 @@ export function TitleOverlay({ settings, onStart, onUpdateSettings }: TitleOverl
       {/* Single flat borderless bottom control-hint bar */}
       <div className="relative z-10 flex items-center justify-between text-[11px] font-mono tracking-[0.12em] uppercase text-[#B8C0CE] hud-text-shadow">
         <span>
-          WASD / Arrows Drive · Space Handbrake · Shift Clutch Kick · Q/E Gear · C Camera · R Reset · Esc Pause
+          WASD / Arrows Drive · Space Handbrake · Shift Clutch Kick · Q/E Gear · C Camera · N Lighting · R Reset · Esc Pause
         </span>
         <span className="hidden md:inline-flex items-center gap-1.5 text-[#7E8796]">
           <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -185,7 +225,7 @@ export function TitleOverlay({ settings, onStart, onUpdateSettings }: TitleOverl
                   Asset Sources & Licences
                 </h2>
                 <p className="font-mono text-[11px] text-[#7E8796] mt-0.5">
-                  PHASE 01 LEDGER — ZERO EXTERNAL UNVERIFIED ASSETS
+                  PHASE 02 LEDGER — ZERO EXTERNAL UNVERIFIED ASSETS
                 </p>
               </div>
               <button

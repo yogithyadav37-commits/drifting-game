@@ -5,6 +5,7 @@ import { TitleOverlay } from './components/TitleOverlay';
 import { createInitialDamageState } from './game/damageModel';
 import { createInitialDriftState } from './game/driftScoring';
 import { ApexDriftEngine } from './game/engine';
+import { loadDrivingSettings, saveDrivingSettings } from './game/graphicsPresets';
 import { HERO_CAR_SPEC } from './game/tyrePhysics';
 import type {
   ArenaMapData,
@@ -13,15 +14,6 @@ import type {
   SpawnZone,
   VehicleTelemetry,
 } from './game/types';
-
-const INITIAL_SETTINGS: DrivingSettings = {
-  countersteerAssist: true,
-  transmission: 'auto',
-  cameraMode: 'drift',
-  speedUnit: 'kmh',
-  steerSensitivity: 1.0,
-  audioMuted: false,
-};
 
 function createInitialTelemetry(): VehicleTelemetry {
   return {
@@ -68,6 +60,10 @@ function createInitialTelemetry(): VehicleTelemetry {
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ApexDriftEngine | null>(null);
+  const initialSettingsRef = useRef<DrivingSettings | null>(null);
+  if (!initialSettingsRef.current) {
+    initialSettingsRef.current = loadDrivingSettings();
+  }
 
   const autostart =
     typeof window !== 'undefined' &&
@@ -76,7 +72,7 @@ export default function App() {
   const [screenState, setScreenState] = useState<GameScreenState>(
     autostart ? 'playing' : 'title'
   );
-  const [settings, setSettings] = useState<DrivingSettings>(INITIAL_SETTINGS);
+  const [settings, setSettings] = useState<DrivingSettings>(initialSettingsRef.current);
   const [telemetry, setTelemetry] = useState<VehicleTelemetry>(createInitialTelemetry);
   const [mapData, setMapData] = useState<ArenaMapData | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
@@ -86,7 +82,8 @@ export default function App() {
     if (!host) return;
 
     let cancelled = false;
-    const engine = new ApexDriftEngine(host, INITIAL_SETTINGS, {
+    const bootSettings = initialSettingsRef.current ?? loadDrivingSettings();
+    const engine = new ApexDriftEngine(host, bootSettings, {
       onTelemetry: (snap) => {
         if (!cancelled) {
           setTelemetry({
@@ -100,6 +97,7 @@ export default function App() {
         if (!cancelled) setScreenState(next);
       },
       onSettingsChange: (next) => {
+        saveDrivingSettings(next);
         if (!cancelled) setSettings({ ...next });
       },
       onReady: (data) => {
@@ -160,6 +158,10 @@ export default function App() {
     engineRef.current?.cycleCameraMode();
   }, []);
 
+  const handleCycleTimeOfDay = useCallback(() => {
+    engineRef.current?.cycleTimeOfDay();
+  }, []);
+
   const handleToggleAssist = useCallback(() => {
     setSettings((prev) => {
       const next = !prev.countersteerAssist;
@@ -216,6 +218,7 @@ export default function App() {
           onReset={handleResetCar}
           onRepair={handleRepairCar}
           onCycleCamera={handleCycleCamera}
+          onCycleTimeOfDay={handleCycleTimeOfDay}
           onToggleAssist={handleToggleAssist}
           onTeleportZone={handleTeleportZone}
           onToggleMute={handleToggleMute}

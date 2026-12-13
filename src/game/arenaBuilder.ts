@@ -9,6 +9,7 @@ import type {
   UnderpassZone,
 } from './types';
 import type { RampColliderWedge, WallColliderBox } from './rapierVehicle';
+import type { QualityPreset, TimeOfDayPreset } from './graphicsPresets';
 
 export interface ArenaBuildResult {
   group: THREE.Group;
@@ -22,6 +23,8 @@ export interface ArenaBuildResult {
     quat: { x: number; y: number; z: number; w: number }
   ) => void;
   flushDestructibleProps: () => void;
+  applyLightingPreset: (preset: TimeOfDayPreset) => void;
+  applyQualityLod: (quality: QualityPreset) => void;
   mapData: ArenaMapData;
   dispose: () => void;
 }
@@ -45,7 +48,7 @@ function createAsphaltTextures(
   bumpCanvas.height = size;
   const bCtx = bumpCanvas.getContext('2d')!;
 
-  aCtx.fillStyle = '#24272f';
+  aCtx.fillStyle = '#1b1f27';
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
@@ -56,20 +59,31 @@ function createAsphaltTextures(
     return (seed - 1) / 2147483646;
   };
 
-  for (let i = 0; i < 16000; i++) {
+  // Subtle longitudinal worn rubber tire-groove shading
+  for (let i = 0; i < 6; i++) {
+    const gx = (i / 6) * size + nextRand() * 32;
+    const grad = aCtx.createLinearGradient(gx - 28, 0, gx + 28, 0);
+    grad.addColorStop(0, 'rgba(10,12,16,0)');
+    grad.addColorStop(0.5, 'rgba(10,12,16,0.22)');
+    grad.addColorStop(1, 'rgba(10,12,16,0)');
+    aCtx.fillStyle = grad;
+    aCtx.fillRect(gx - 28, 0, 56, size);
+  }
+
+  for (let i = 0; i < 19000; i++) {
     const x = nextRand() * size;
     const y = nextRand() * size;
-    const v = Math.floor(26 + nextRand() * 28);
-    const sz = nextRand() > 0.85 ? 2 : 1;
+    const v = Math.floor(20 + nextRand() * 26);
+    const sz = nextRand() > 0.84 ? 2 : 1;
     aCtx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
     aCtx.fillRect(x, y, sz, sz);
 
-    const bv = Math.floor(96 + nextRand() * 72);
+    const bv = Math.floor(92 + nextRand() * 82);
     bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
     bCtx.fillRect(x, y, sz, sz);
   }
 
-  aCtx.strokeStyle = 'rgba(12, 14, 18, 0.32)';
+  aCtx.strokeStyle = 'rgba(8, 10, 14, 0.36)';
   aCtx.lineWidth = 2;
   aCtx.beginPath();
   aCtx.moveTo(0, size * 0.5);
@@ -94,9 +108,178 @@ function createAsphaltTextures(
   return { albedo, bump };
 }
 
+function createGlowHaloTexture(innerRgba: string, midRgba: string): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, innerRgba);
+  grad.addColorStop(0.28, midRgba);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createTwilightSkyDome(): {
+  mesh: THREE.Mesh;
+  geometry: THREE.BufferGeometry;
+  material: THREE.ShaderMaterial;
+} {
+  const geometry = new THREE.SphereGeometry(720, 36, 22);
+  const material = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uSunDir: { value: new THREE.Vector3(0.38, 0.11, -0.92).normalize() },
+      uZenithColor: { value: new THREE.Color(0x111a34) },
+      uMidSkyColor: { value: new THREE.Color(0x253258) },
+      uHorizonColor: { value: new THREE.Color(0x5c3c5a) },
+      uSunsetColor: { value: new THREE.Color(0xe8693c) },
+      uSunCoreColor: { value: new THREE.Color(0xffd7a8) },
+      uCloudTint: { value: new THREE.Color(0x5c4a7a) },
+      uCloudStrength: { value: 0.18 },
+      uSunsetSpreadStrength: { value: 0.85 },
+      uStarsStrength: { value: 0.16 },
+    },
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uSunDir;
+      uniform vec3 uZenithColor;
+      uniform vec3 uMidSkyColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uSunsetColor;
+      uniform vec3 uSunCoreColor;
+      uniform vec3 uCloudTint;
+      uniform float uCloudStrength;
+      uniform float uSunsetSpreadStrength;
+      uniform float uStarsStrength;
+      varying vec3 vWorldDir;
+
+      float hashStar(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      void main() {
+        vec3 dir = normalize(vWorldDir);
+        float h = clamp(dir.y, 0.0, 1.0);
+
+        // Layered sky dome gradient (adapts seamlessly across Day, Dusk & Night)
+        vec3 sky = mix(uHorizonColor, uMidSkyColor, smoothstep(0.0, 0.28, h));
+        sky = mix(sky, uZenithColor, smoothstep(0.22, 0.78, h));
+
+        // Warm horizon atmospheric scatter / sunset glow band
+        float sunDot = max(dot(dir, uSunDir), 0.0);
+        float horizonBand = exp(-abs(dir.y - 0.04) * 6.2);
+        float sunsetSpread = pow(sunDot, 2.0) * horizonBand;
+        sky += uSunsetColor * sunsetSpread * uSunsetSpreadStrength;
+
+        // Velvety atmospheric solar/lunar halo & crisp disc
+        float sunHalo = pow(sunDot, 56.0) * 0.26 + pow(sunDot, 14.0) * 0.08;
+        float sunDisc = smoothstep(0.9992, 0.99975, sunDot) * 1.05;
+        sky += uSunCoreColor * (sunHalo + sunDisc);
+
+        // Organic layered high-altitude wispy cirrus clouds (no vertical grid banding)
+        vec2 cUv = dir.xz / (h + 0.22);
+        float c1 = sin(cUv.x * 1.35 + cUv.y * 0.65) * 0.5 + 0.5;
+        float c2 = sin(cUv.x * 2.9 - cUv.y * 1.8 + 1.4) * 0.5 + 0.5;
+        float c3 = cos(cUv.x * 0.75 - cUv.y * 2.4 + 2.7) * 0.5 + 0.5;
+        float cloudDensity = c1 * 0.48 + c2 * 0.32 + c3 * 0.20;
+        float cloudMask = smoothstep(0.06, 0.22, h) * (1.0 - smoothstep(0.32, 0.72, h));
+        float cloudAlpha = smoothstep(0.56, 0.88, cloudDensity) * cloudMask * uCloudStrength;
+        vec3 cloudTint = mix(uCloudTint, uSunCoreColor, pow(sunDot, 2.2) * 0.55);
+        sky = mix(sky, cloudTint, cloudAlpha);
+
+        // Crisp procedural night starfield in the upper dome hemisphere
+        if (uStarsStrength > 0.01 && h > 0.14) {
+          vec2 starUv = vec2(atan(dir.z, dir.x) * 44.0, asin(clamp(dir.y, -1.0, 1.0)) * 88.0);
+          vec2 cell = floor(starUv);
+          vec2 f = fract(starUv) - 0.5;
+          float rnd = hashStar(cell);
+          if (rnd > 0.968) {
+            float d = length(f);
+            float brightness = smoothstep(0.24, 0.02, d) * smoothstep(0.14, 0.42, h);
+            sky += vec3(0.84, 0.90, 1.0) * brightness * uStarsStrength * (0.55 + 0.45 * fract(rnd * 91.7));
+          }
+        }
+
+        gl_FragColor = vec4(sky, 1.0);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  return { mesh, geometry, material };
+}
+
+function buildMountainRidgeRingGeometry(
+  radius: number,
+  segments: number,
+  minHeight: number,
+  maxHeight: number,
+  seedOffset: number
+): THREE.BufferGeometry {
+  const positions = new Float32Array((segments + 1) * 2 * 3);
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const theta = (i / segments) * Math.PI * 2;
+    const x = Math.cos(theta) * radius;
+    const z = Math.sin(theta) * radius;
+
+    // Smooth layered ridge harmonics (realistic coastal mountain silhouette, zero spiky cones)
+    const ridge =
+      0.46 * Math.sin(theta * 3.0 + seedOffset) +
+      0.28 * Math.sin(theta * 7.0 - seedOffset * 1.7) +
+      0.16 * Math.cos(theta * 13.0 + seedOffset * 2.3) +
+      0.1 * Math.sin(theta * 23.0 + seedOffset * 0.9);
+    const normH = THREE.MathUtils.clamp(ridge * 0.5 + 0.5, 0, 1);
+    const peakY = minHeight + normH * normH * (maxHeight - minHeight);
+
+    const vIdx = i * 2;
+    // Bottom skirt slightly below ground
+    positions[vIdx * 3] = x;
+    positions[vIdx * 3 + 1] = -3;
+    positions[vIdx * 3 + 2] = z;
+
+    // Ridge crest
+    positions[(vIdx + 1) * 3] = x * 1.03;
+    positions[(vIdx + 1) * 3 + 1] = peakY;
+    positions[(vIdx + 1) * 3 + 2] = z * 1.03;
+
+    if (i < segments) {
+      const a = vIdx;
+      const b = vIdx + 1;
+      const c = vIdx + 2;
+      const d = vIdx + 3;
+      // Inward-facing winding toward arena center
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 function createGantryBannerTexture(
   maxAnisotropy: number,
-  headline = 'APEX DRIFT  //  PAD 01'
+  headline = 'APEX DRIFT · PAD 01'
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
@@ -258,7 +441,7 @@ function createContainerWallTexture(maxAnisotropy: number, baseHex: string): THR
 function createContainerPlacardTexture(
   maxAnisotropy: number,
   codeLabel: string,
-  subLabel = 'DRIFT UNDERPASS  //  CLEARANCE 2.5M'
+  subLabel = 'DRIFT UNDERPASS · CLEARANCE 2.5M'
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
@@ -401,45 +584,70 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   const circuit = buildOuterCircuitData(144);
   const dummy = new THREE.Object3D();
 
-  // --- 1. Expanded Surrounding Natural Dusk Terrain & Distant Mountain Horizon ---
+  // --- 1. Twilight Sunset Sky Dome, Layered Mountain Ridges & Dusk Terrain ---
+  const skyDome = createTwilightSkyDome();
+  track(skyDome.geometry);
+  track(skyDome.material);
+  group.add(skyDome.mesh);
+
   const outerGroundMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x161a21,
-      roughness: 0.94,
-      metalness: 0.04,
+      color: 0x131720,
+      roughness: 0.92,
+      metalness: 0.05,
     })
   );
-  const outerGroundGeo = track(new THREE.PlaneGeometry(1300, 1300));
+  const outerGroundGeo = track(new THREE.PlaneGeometry(1400, 1400));
   outerGroundGeo.rotateX(-Math.PI / 2);
   const outerGround = new THREE.Mesh(outerGroundGeo, outerGroundMat);
   outerGround.position.y = -0.06;
   outerGround.receiveShadow = true;
   group.add(outerGround);
 
-  const hillMat = track(
-    new THREE.MeshStandardMaterial({
-      color: 0x131722,
-      roughness: 0.95,
-      metalness: 0.02,
-      flatShading: true,
+  // Far twilight mountain ridge ring + closer silhouette ridge band for authentic depth parallax
+  const farRidgeGeo = track(buildMountainRidgeRingGeometry(520, 128, 22, 82, 0.9));
+  const farRidgeMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x171b2d,
+      side: THREE.DoubleSide,
     })
   );
-  const hillConeGeo = track(new THREE.ConeGeometry(62, 42, 7));
-  const hillCount = 36;
-  const hillInstanced = new THREE.InstancedMesh(hillConeGeo, hillMat, hillCount);
-  for (let i = 0; i < hillCount; i++) {
-    const angle = (i / hillCount) * Math.PI * 2;
-    const dist = 345 + (i % 3) * 52;
-    const sx = 1.15 + ((i * 17) % 10) * 0.16;
-    const sy = 0.85 + ((i * 29) % 10) * 0.14;
-    dummy.position.set(Math.cos(angle) * dist, 18 * sy - 4, Math.sin(angle) * dist);
-    dummy.scale.set(sx, sy, sx);
-    dummy.rotation.set(0, angle + i * 0.7, 0);
+  const farRidgeMesh = new THREE.Mesh(farRidgeGeo, farRidgeMat);
+  group.add(farRidgeMesh);
+
+  const nearRidgeGeo = track(buildMountainRidgeRingGeometry(385, 112, 10, 44, 3.4));
+  const nearRidgeMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x121622,
+      roughness: 0.96,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    })
+  );
+  group.add(new THREE.Mesh(nearRidgeGeo, nearRidgeMat));
+
+  // Distant motorsport complex tower lights along the horizon for atmospheric scale
+  const beaconMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xff5238,
+      fog: false,
+    })
+  );
+  const beaconGeo = track(new THREE.BoxGeometry(1.1, 1.1, 1.1));
+  const beaconCount = 24;
+  const beaconInst = new THREE.InstancedMesh(beaconGeo, beaconMat, beaconCount);
+  for (let i = 0; i < beaconCount; i++) {
+    const a = (i / beaconCount) * Math.PI * 2 + 0.12;
+    const r = 368 + (i % 3) * 18;
+    const h = 24 + ((i * 19) % 18);
+    dummy.position.set(Math.cos(a) * r, h, Math.sin(a) * r);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
-    hillInstanced.setMatrixAt(i, dummy.matrix);
+    beaconInst.setMatrixAt(i, dummy.matrix);
   }
-  hillInstanced.computeBoundingSphere();
-  group.add(hillInstanced);
+  beaconInst.computeBoundingSphere();
+  group.add(beaconInst);
 
   // --- 2. Central Weathered Asphalt Proving Ground Pad + Shared Materials ---
   const { albedo, bump } = createAsphaltTextures(maxAnisotropy, 22, 22);
@@ -451,9 +659,9 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       color: 0xffffff,
       map: albedo,
       bumpMap: bump,
-      bumpScale: 0.035,
-      roughness: 0.78,
-      metalness: 0.08,
+      bumpScale: 0.04,
+      roughness: 0.62,
+      metalness: 0.14,
     })
   );
 
@@ -599,11 +807,11 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       group.add(dash);
     }
 
-    // Overhead Portal Archway ("OUTER CIRCUIT // NORTH GATE" & "SOUTH GATE")
+    // Overhead Portal Archway ("OUTER CIRCUIT · NORTH GATE" & "SOUTH GATE")
     const gateTex = track(
       createGantryBannerTexture(
         maxAnisotropy,
-        endSign < 0 ? 'OUTER CIRCUIT  //  NORTH GATE' : 'OUTER CIRCUIT  //  SOUTH GATE'
+        endSign < 0 ? 'OUTER CIRCUIT · NORTH GATE' : 'OUTER CIRCUIT · SOUTH GATE'
       )
     );
     const gateMat = track(
@@ -689,9 +897,9 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       color: 0xffffff,
       map: circuitAlbedo,
       bumpMap: circuitBump,
-      bumpScale: 0.035,
-      roughness: 0.76,
-      metalness: 0.09,
+      bumpScale: 0.04,
+      roughness: 0.58,
+      metalness: 0.15,
     })
   );
   const shoulderMat = track(
@@ -899,7 +1107,7 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
 
   // Outer Circuit Start/Finish Gantry + Checkered Timing Line at (0, -142) spanning North-South across Eastbound straight
   const circuitStartTex = track(
-    createGantryBannerTexture(maxAnisotropy, 'APEX CIRCUIT  //  START - FINISH')
+    createGantryBannerTexture(maxAnisotropy, 'APEX CIRCUIT · START - FINISH')
   );
   const circuitStartMat = track(
     new THREE.MeshStandardMaterial({
@@ -1054,7 +1262,7 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   }
 
   // --- 6. Central Start/Timing Gantry Landmark ---
-  const gantryBannerTex = track(createGantryBannerTexture(maxAnisotropy, 'APEX DRIFT  //  PAD 01'));
+  const gantryBannerTex = track(createGantryBannerTexture(maxAnisotropy, 'APEX DRIFT · PAD 01'));
   const gantryBannerMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -1110,6 +1318,20 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
   );
   const floodLampGeo = track(new THREE.BoxGeometry(3.4, 0.72, 0.2));
 
+  const floodHaloTex = track(
+    createGlowHaloTexture('rgba(255, 240, 212, 0.78)', 'rgba(255, 198, 134, 0.24)')
+  );
+  const floodHaloMat = track(
+    new THREE.SpriteMaterial({
+      map: floodHaloTex,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      opacity: 0.72,
+    })
+  );
+
+  const floodHalos: THREE.Sprite[] = [];
   const addFloodMast = (mx: number, mz: number, lookX: number, lookZ: number) => {
     const mast = new THREE.Group();
     mast.position.set(mx, 0, mz);
@@ -1125,6 +1347,14 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     lamp.position.set(0, 21.65, 0.78);
     lamp.rotation.x = 0.32;
     mast.add(lamp);
+
+    // Soft glowing twilight/night stadium floodlight halo bloom
+    const halo = new THREE.Sprite(floodHaloMat);
+    halo.position.set(0, 21.55, 1.2);
+    halo.scale.set(12.5, 9.2, 1);
+    mast.add(halo);
+    floodHalos.push(halo);
+
     group.add(mast);
   };
 
@@ -1497,7 +1727,7 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       rotY: 0,
       baseHex: '#9c201b',
       roofHex: 0x7d1a16,
-      code: 'APEX CARGO // 01',
+      code: 'APEX CARGO · 01',
       label: 'CENTER UNDERPASS',
     },
     {
@@ -1506,7 +1736,7 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       rotY: 0.68,
       baseHex: '#252c38',
       roofHex: 0x1e242e,
-      code: 'APEX CARGO // 02',
+      code: 'APEX CARGO · 02',
       label: 'WEST UNDERPASS',
     },
     {
@@ -1515,7 +1745,7 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       rotY: -0.68,
       baseHex: '#28384a',
       roofHex: 0x202d3c,
-      code: 'APEX CARGO // 03',
+      code: 'APEX CARGO · 03',
       label: 'EAST TWIN-STACK',
       stacked: true,
     },
@@ -1526,7 +1756,7 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       rotY: 0.14,
       baseHex: '#9c201b',
       roofHex: 0x7d1a16,
-      code: 'CIRCUIT CARGO // 04',
+      code: 'CIRCUIT CARGO · 04',
       label: 'EAST CIRCUIT GATE',
     },
     {
@@ -1536,7 +1766,7 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       rotY: -0.22,
       baseHex: '#28384a',
       roofHex: 0x202d3c,
-      code: 'CIRCUIT CARGO // 05',
+      code: 'CIRCUIT CARGO · 05',
       label: 'WEST ESSES GATE',
       stacked: true,
     },
@@ -1760,6 +1990,52 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     group.add(gateGroup);
   }
 
+  let beaconsAllowedByTime = true;
+  let secondaryDetailsAllowed = true;
+
+  const applyLightingPreset = (preset: TimeOfDayPreset) => {
+    const u = skyDome.material.uniforms;
+    u.uZenithColor.value.setHex(preset.zenithHex);
+    u.uMidSkyColor.value.setHex(preset.midSkyHex);
+    u.uHorizonColor.value.setHex(preset.horizonHex);
+    u.uSunsetColor.value.setHex(preset.sunsetHex);
+    u.uSunCoreColor.value.setHex(preset.sunCoreHex);
+    u.uSunDir.value.set(preset.sunDir[0], preset.sunDir[1], preset.sunDir[2]).normalize();
+    u.uCloudTint.value.setHex(preset.cloudTintHex);
+    u.uCloudStrength.value = preset.cloudStrength;
+    u.uSunsetSpreadStrength.value = preset.sunsetSpreadStrength;
+    u.uStarsStrength.value = preset.starsStrength;
+
+    outerGroundMat.color.setHex(preset.outerGroundHex);
+    farRidgeMat.color.setHex(preset.farRidgeHex);
+    nearRidgeMat.color.setHex(preset.nearRidgeHex);
+
+    floodLampMat.emissiveIntensity = preset.floodLampEmissive;
+    floodHaloMat.opacity = preset.floodHaloOpacity;
+    const halosVisible = preset.floodHaloOpacity > 0.02;
+    for (let i = 0; i < floodHalos.length; i++) {
+      floodHalos[i].visible = halosVisible;
+    }
+
+    underGlowMat.emissiveIntensity = preset.underGlowEmissive;
+    gantryGlowMat.emissiveIntensity = preset.gantryGlowEmissive;
+
+    beaconsAllowedByTime = preset.beaconVisible;
+    beaconInst.visible = beaconsAllowedByTime && secondaryDetailsAllowed;
+  };
+
+  const applyQualityLod = (quality: QualityPreset) => {
+    secondaryDetailsAllowed = quality.secondaryDetailsVisible;
+    farRidgeMesh.visible = quality.secondaryDetailsVisible;
+    beaconInst.visible = beaconsAllowedByTime && secondaryDetailsAllowed;
+
+    const castPropShadows = quality.shadowsEnabled && quality.propShadows;
+    coneMesh.castShadow = castPropShadows;
+    barrelMesh.castShadow = castPropShadows;
+    tyreStackMesh.castShadow = castPropShadows;
+    bollardMesh.castShadow = castPropShadows;
+  };
+
   const dispose = () => {
     for (const d of disposables) {
       d.dispose();
@@ -1774,6 +2050,8 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     destructibleProps,
     syncDestructibleProp,
     flushDestructibleProps,
+    applyLightingPreset,
+    applyQualityLod,
     mapData: {
       radiusM: circuit.maxExtentM,
       segments: minimapSegments,

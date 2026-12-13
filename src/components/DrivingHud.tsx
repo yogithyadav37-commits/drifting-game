@@ -1,4 +1,17 @@
-import { Camera, MapPin, Pause, RotateCcw, Sliders, Volume2, VolumeX, Wrench } from 'lucide-react';
+import {
+  Camera,
+  MapPin,
+  Moon,
+  Pause,
+  RotateCcw,
+  Sliders,
+  Sun,
+  Sunset,
+  Volume2,
+  VolumeX,
+  Wrench,
+} from 'lucide-react';
+import { TIME_OF_DAY_PRESETS } from '../game/graphicsPresets';
 import type { ArenaMapData, DrivingSettings, SpawnZone, VehicleTelemetry } from '../game/types';
 
 interface DrivingHudProps {
@@ -9,6 +22,7 @@ interface DrivingHudProps {
   onReset: () => void;
   onRepair?: () => void;
   onCycleCamera: () => void;
+  onCycleTimeOfDay: () => void;
   onToggleAssist: () => void;
   onTeleportZone: (zone: SpawnZone) => void;
   onToggleMute: () => void;
@@ -36,6 +50,7 @@ export function DrivingHud({
   onReset,
   onRepair,
   onCycleCamera,
+  onCycleTimeOfDay,
   onToggleAssist,
   onTeleportZone,
   onToggleMute,
@@ -62,8 +77,32 @@ export function DrivingHud({
 
   const { drift } = telemetry;
   const absSlip = Math.round(Math.abs(drift.slipAngleDeg));
+  const signedSlipClamped = Math.max(-65, Math.min(65, drift.slipAngleDeg));
+  const showBonusCallout = drift.bonusCalloutTimerSec > 0 && drift.bonusCalloutText.length > 0;
   const showDriftBanner =
-    drift.isDrifting || drift.lastEvent !== 'none' || drift.currentScore > 0;
+    drift.isDrifting || drift.lastEvent !== 'none' || drift.currentScore > 0 || showBonusCallout;
+
+  // 8-segment motorsport shift light thresholds (54% .. 92% max RPM)
+  const shiftLedColors = [
+    '#22C55E',
+    '#22C55E',
+    '#22C55E',
+    '#F59E0B',
+    '#F59E0B',
+    '#FF3B30',
+    '#FF3B30',
+    '#FF3B30',
+  ];
+  const steerPct = Math.round(Math.min(1, Math.abs(telemetry.steerInput)) * 50);
+  const steerLeftOffset = telemetry.steerInput < 0 ? 50 - steerPct : 50;
+  const styleCallout =
+    telemetry.isAirborne
+      ? 'BIG AIR'
+      : absSlip >= 40
+        ? 'DEEP ANGLE'
+        : absSlip >= 22
+          ? 'CLEAN SLIDE'
+          : '';
 
   // Expanded minimap covering both Outer Drift Circuit (~245m radius) and Central Arena
   const mapSize = 148;
@@ -268,37 +307,63 @@ export function DrivingHud({
           </div>
         </div>
 
-        {/* Top-Center: Dynamic Drift Angle, Unbanked Score & Combo Multiplier */}
-        <div className="flex flex-col items-center min-w-[220px]">
+        {/* Top-Center: Dynamic Drift Angle Arc Gauge, Unbanked Score, Combo & Smash Callouts */}
+        <div className="flex flex-col items-center min-w-[236px]">
           {showDriftBanner && (
-            <div className="flex flex-col items-center">
+            <div className="flex flex-col items-center gap-1.5">
               {drift.isDrifting ? (
-                <div className="bg-[#0A0B0E]/86 border-t-2 border-[#FF3B30] px-5 py-2.5 text-center min-w-[220px]">
-                  <div className="flex items-center justify-center gap-3">
+                <div className="bg-[#0A0B0E]/86 border-t-2 border-[#FF3B30] px-5 py-2.5 text-center min-w-[236px]">
+                  {/* Live Semicircular Drift Angle Arc Gauge (-65° .. 0° .. +65°) */}
+                  <div className="flex justify-center -mt-0.5 mb-0.5">
+                    <svg width="132" height="24" viewBox="0 0 132 24" aria-hidden="true">
+                      <line x1="12" y1="14" x2="120" y2="14" stroke="rgba(242,244,248,0.14)" strokeWidth="3" />
+                      <line x1="66" y1="7" x2="66" y2="20" stroke="rgba(242,244,248,0.45)" strokeWidth="1.5" />
+                      {Math.abs(signedSlipClamped) > 1 && (
+                        <line
+                          x1="66"
+                          y1="14"
+                          x2={66 + (signedSlipClamped / 65) * 54}
+                          y2="14"
+                          stroke={absSlip >= 22 ? '#FF3B30' : '#F2F4F8'}
+                          strokeWidth="4"
+                        />
+                      )}
+                      <circle
+                        cx={66 + (signedSlipClamped / 65) * 54}
+                        cy="14"
+                        r="3"
+                        fill="#F2F4F8"
+                      />
+                    </svg>
+                  </div>
+
+                  <div className="flex items-center justify-center gap-2.5">
                     <span
                       data-testid="hud-drift-angle"
-                      className="font-mono text-xs uppercase tracking-[0.18em] text-[#B8C0CE] tabular-nums"
+                      className="font-mono text-xs uppercase tracking-[0.16em] text-[#B8C0CE] tabular-nums"
                     >
                       {telemetry.isAirborne ? 'AIRTIME' : `${absSlip}° ANGLE`}
                     </span>
                     <span className="px-1.5 py-0.5 bg-[#FF3B30] text-[#0A0B0E] font-mono font-bold text-xs tabular-nums">
                       {drift.comboMultiplier}X
                     </span>
-                    {drift.activeZoneTag === 'underpass' && (
+                    {drift.activeZoneTag === 'underpass' ? (
                       <span className="font-mono text-[10px] font-bold tracking-[0.14em] text-[#FF3B30]">
                         2.0× UNDERPASS
                       </span>
-                    )}
-                    {drift.activeZoneTag === 'clipping' && (
+                    ) : drift.activeZoneTag === 'clipping' ? (
                       <span className="font-mono text-[10px] font-bold tracking-[0.14em] text-[#FF3B30]">
                         1.5× ZONE
                       </span>
-                    )}
-                    {drift.activeZoneTag === 'airtime' && (
+                    ) : drift.activeZoneTag === 'airtime' ? (
                       <span className="font-mono text-[10px] font-bold tracking-[0.14em] text-[#FF3B30]">
                         1.5× JUMP
                       </span>
-                    )}
+                    ) : styleCallout ? (
+                      <span className="font-mono text-[10px] font-semibold tracking-[0.14em] text-[#F2F4F8]/80">
+                        {styleCallout}
+                      </span>
+                    ) : null}
                   </div>
                   <div
                     data-testid="hud-active-drift"
@@ -334,6 +399,15 @@ export function DrivingHud({
                   )}
                 </div>
               ) : null}
+
+              {showBonusCallout && (
+                <div
+                  data-testid="hud-smash-callout"
+                  className="bg-[#0A0B0E]/88 border-l-2 border-[#FF3B30] px-3 py-1 font-mono text-[11px] font-bold tracking-[0.16em] uppercase text-[#F2F4F8] tabular-nums"
+                >
+                  {drift.bonusCalloutText}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -362,6 +436,28 @@ export function DrivingHud({
           >
             <MapPin className="w-3.5 h-3.5 text-[#FF3B30]" />
             <span>{nextZone === 'circuit' ? 'CIRCUIT' : 'ARENA'}</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-lighting-btn"
+            aria-label={`Cycle Lighting (${settings.timeOfDay})`}
+            title="Cycle Day / Dusk / Night [N]"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onCycleTimeOfDay();
+            }}
+            className="h-9 px-2.5 bg-[#0A0B0E]/82 hover:bg-[#1B2028] border border-white/12 flex items-center gap-1.5 text-[11px] font-mono uppercase text-[#F2F4F8] cursor-pointer"
+          >
+            {settings.timeOfDay === 'day' ? (
+              <Sun className="w-3.5 h-3.5 text-[#F59E0B]" />
+            ) : settings.timeOfDay === 'night' ? (
+              <Moon className="w-3.5 h-3.5 text-[#8AB4F8]" />
+            ) : (
+              <Sunset className="w-3.5 h-3.5 text-[#FF3B30]" />
+            )}
+            <span className="hidden sm:inline">{TIME_OF_DAY_PRESETS[settings.timeOfDay].label}</span>
           </button>
 
           <button
@@ -461,120 +557,163 @@ export function DrivingHud({
         </div>
 
         {/* Bottom-Right: Precision Motorsport Instrument Cluster */}
-        <div className="ml-auto flex items-end gap-3 bg-[#0A0B0E]/84 border border-white/12 px-4 py-3">
-          <div className="flex flex-col items-end justify-between self-stretch py-1 gap-2">
-            <div className="flex items-center gap-1.5">
-              {telemetry.handbrake && (
-                <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#FF3B30] text-[#0A0B0E]">
-                  HB
-                </span>
-              )}
-              {telemetry.clutchKickActive && (
-                <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#F2F4F8] text-[#0A0B0E]">
-                  CLUTCH
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-end gap-1.5 h-16">
-              <div className="flex flex-col items-center gap-1 h-full justify-end">
-                <div className="w-2 h-12 bg-white/10 flex flex-col justify-end">
-                  <div
-                    className="w-full bg-[#FF3B30]"
-                    style={{ height: `${Math.round(telemetry.brake * 100)}%` }}
-                  />
-                </div>
-                <span className="text-[9px] font-mono text-[#7E8796]">BRK</span>
-              </div>
-
-              <div className="flex flex-col items-center gap-1 h-full justify-end">
-                <div className="w-2 h-12 bg-white/10 flex flex-col justify-end">
-                  <div
-                    className="w-full bg-[#F2F4F8]"
-                    style={{ height: `${Math.round(telemetry.throttle * 100)}%` }}
-                  />
-                </div>
-                <span className="text-[9px] font-mono text-[#7E8796]">THR</span>
-              </div>
-            </div>
+        <div className="ml-auto flex flex-col gap-2 bg-[#0A0B0E]/86 border border-white/12 px-4 py-3">
+          {/* 8-Segment Motorsport Shift-Light LED Strip */}
+          <div className="flex items-center justify-between gap-1" aria-label="RPM Shift Lights">
+            {shiftLedColors.map((hex, i) => {
+              const threshold = 0.54 + (i / (shiftLedColors.length - 1)) * 0.37;
+              const lit = rpmRatio >= threshold;
+              return (
+                <div
+                  key={i}
+                  className="h-1.5 flex-1 transition-opacity duration-75"
+                  style={{
+                    backgroundColor: lit ? hex : 'rgba(242,244,248,0.1)',
+                    boxShadow: lit ? `0 0 8px ${hex}` : 'none',
+                  }}
+                />
+              );
+            })}
           </div>
 
-          <div className="relative w-[164px] h-[142px] flex items-center justify-center">
-            <svg width="164" height="148" viewBox="0 0 164 148" className="overflow-visible">
-              <circle
-                cx={cx}
-                cy={cy}
-                r={radius}
-                fill="none"
-                stroke="rgba(242,244,248,0.12)"
-                strokeWidth="8"
-                strokeDasharray={`${arcLen} ${circumference}`}
-                transform={`rotate(${startAngleDeg} ${cx} ${cy})`}
-              />
-              <circle
-                cx={cx}
-                cy={cy}
-                r={radius}
-                fill="none"
-                stroke="rgba(255,59,48,0.35)"
-                strokeWidth="8"
-                strokeDasharray={`${redlineLen} ${circumference}`}
-                strokeDashoffset={-(arcLen - redlineLen)}
-                transform={`rotate(${startAngleDeg} ${cx} ${cy})`}
-              />
-              <circle
-                cx={cx}
-                cy={cy}
-                r={radius}
-                fill="none"
-                stroke={isRedline ? '#FF3B30' : '#F2F4F8'}
-                strokeWidth="8"
-                strokeDasharray={`${filledLen} ${circumference}`}
-                transform={`rotate(${startAngleDeg} ${cx} ${cy})`}
-              />
-              {Array.from({ length: 9 }).map((_, i) => {
-                const angle = ((startAngleDeg + (i / 8.5) * sweepDeg) * Math.PI) / 180;
-                const x1 = cx + Math.cos(angle) * (radius - 10);
-                const y1 = cy + Math.sin(angle) * (radius - 10);
-                const x2 = cx + Math.cos(angle) * (radius - 4);
-                const y2 = cy + Math.sin(angle) * (radius - 4);
-                const hot = i >= 8;
-                return (
-                  <line
-                    key={i}
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke={hot ? '#FF3B30' : 'rgba(242,244,248,0.55)'}
-                    strokeWidth={hot ? 2 : 1.3}
-                  />
-                );
-              })}
-            </svg>
+          <div className="flex items-end gap-3">
+            <div className="flex flex-col items-end justify-between self-stretch py-1 gap-2 min-w-[54px]">
+              <div className="flex items-center gap-1 min-h-[18px]">
+                {telemetry.handbrake && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#FF3B30] text-[#0A0B0E]">
+                    HB
+                  </span>
+                )}
+                {telemetry.clutchKickActive && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#F2F4F8] text-[#0A0B0E]">
+                    CLK
+                  </span>
+                )}
+              </div>
 
-            <div className="absolute inset-0 flex flex-col items-center justify-center pt-3">
-              <div className={`w-10 h-1 mb-1 ${isRedline ? 'bg-[#FF3B30]' : 'bg-white/10'}`} />
-              <div
-                data-testid="hud-gear"
-                className="font-display font-bold text-2xl leading-none text-[#FF3B30] tabular-nums"
-              >
-                {formatGear(telemetry.gear)}
+              <div className="flex items-end gap-1.5 h-14">
+                <div className="flex flex-col items-center gap-1 h-full justify-end">
+                  <div className="w-2 h-10 bg-white/10 flex flex-col justify-end">
+                    <div
+                      className="w-full bg-[#FF3B30]"
+                      style={{ height: `${Math.round(telemetry.brake * 100)}%` }}
+                    />
+                  </div>
+                  <span className="text-[9px] font-mono text-[#7E8796]">BRK</span>
+                </div>
+
+                <div className="flex flex-col items-center gap-1 h-full justify-end">
+                  <div className="w-2 h-10 bg-white/10 flex flex-col justify-end">
+                    <div
+                      className="w-full bg-[#F2F4F8]"
+                      style={{ height: `${Math.round(telemetry.throttle * 100)}%` }}
+                    />
+                  </div>
+                  <span className="text-[9px] font-mono text-[#7E8796]">THR</span>
+                </div>
               </div>
-              <div
-                data-testid="hud-speed"
-                className="font-mono font-bold text-3xl leading-none text-[#F2F4F8] tabular-nums mt-1"
-              >
-                {displaySpeed}
-              </div>
-              <div className="text-[10px] font-mono tracking-[0.2em] uppercase text-[#7E8796] mt-0.5">
-                {unitLabel}
+
+              {/* Live Steering / Countersteer Trim Indicator */}
+              <div className="w-full flex flex-col gap-0.5">
+                <div className="relative w-full h-1.5 bg-white/10 overflow-hidden">
+                  <div className="absolute left-1/2 top-0 bottom-0 w-[1px] bg-white/35" />
+                  {steerPct > 0 && (
+                    <div
+                      className="absolute top-0 bottom-0"
+                      style={{
+                        left: `${steerLeftOffset}%`,
+                        width: `${steerPct}%`,
+                        backgroundColor: telemetry.isCounterSteering ? '#FF3B30' : '#F2F4F8',
+                      }}
+                    />
+                  )}
+                </div>
+                <div className="flex items-center justify-between text-[8px] font-mono tracking-[0.12em] text-[#7E8796]">
+                  <span>STR</span>
+                  <span className={telemetry.isCounterSteering ? 'text-[#FF3B30]' : ''}>
+                    {telemetry.isCounterSteering ? 'CS' : 'IN'}
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="absolute bottom-0.5 inset-x-0 flex items-center justify-between px-3 text-[10px] font-mono text-[#7E8796] tabular-nums">
-              <span>{Math.round(telemetry.rpm)} RPM</span>
-              <span>{Math.abs(telemetry.lateralG).toFixed(1)}G</span>
+            <div className="relative w-[164px] h-[142px] flex items-center justify-center">
+              <svg width="164" height="148" viewBox="0 0 164 148" className="overflow-visible">
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={radius}
+                  fill="none"
+                  stroke="rgba(242,244,248,0.12)"
+                  strokeWidth="8"
+                  strokeDasharray={`${arcLen} ${circumference}`}
+                  transform={`rotate(${startAngleDeg} ${cx} ${cy})`}
+                />
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={radius}
+                  fill="none"
+                  stroke="rgba(255,59,48,0.35)"
+                  strokeWidth="8"
+                  strokeDasharray={`${redlineLen} ${circumference}`}
+                  strokeDashoffset={-(arcLen - redlineLen)}
+                  transform={`rotate(${startAngleDeg} ${cx} ${cy})`}
+                />
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={radius}
+                  fill="none"
+                  stroke={isRedline ? '#FF3B30' : '#F2F4F8'}
+                  strokeWidth="8"
+                  strokeDasharray={`${filledLen} ${circumference}`}
+                  transform={`rotate(${startAngleDeg} ${cx} ${cy})`}
+                />
+                {Array.from({ length: 9 }).map((_, i) => {
+                  const angle = ((startAngleDeg + (i / 8.5) * sweepDeg) * Math.PI) / 180;
+                  const x1 = cx + Math.cos(angle) * (radius - 10);
+                  const y1 = cy + Math.sin(angle) * (radius - 10);
+                  const x2 = cx + Math.cos(angle) * (radius - 4);
+                  const y2 = cy + Math.sin(angle) * (radius - 4);
+                  const hot = i >= 8;
+                  return (
+                    <line
+                      key={i}
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke={hot ? '#FF3B30' : 'rgba(242,244,248,0.55)'}
+                      strokeWidth={hot ? 2 : 1.3}
+                    />
+                  );
+                })}
+              </svg>
+
+              <div className="absolute inset-0 flex flex-col items-center justify-center pt-3">
+                <div className={`w-10 h-1 mb-1 ${isRedline ? 'bg-[#FF3B30]' : 'bg-white/10'}`} />
+                <div
+                  data-testid="hud-gear"
+                  className="font-display font-bold text-2xl leading-none text-[#FF3B30] tabular-nums"
+                >
+                  {formatGear(telemetry.gear)}
+                </div>
+                <div
+                  data-testid="hud-speed"
+                  className="font-mono font-bold text-3xl leading-none text-[#F2F4F8] tabular-nums mt-1"
+                >
+                  {displaySpeed}
+                </div>
+                <div className="text-[10px] font-mono tracking-[0.2em] uppercase text-[#7E8796] mt-0.5">
+                  {unitLabel}
+                </div>
+              </div>
+
+              <div className="absolute bottom-0.5 inset-x-0 flex items-center justify-between px-3 text-[10px] font-mono text-[#7E8796] tabular-nums">
+                <span>{Math.round(telemetry.rpm)} RPM</span>
+                <span>{Math.abs(telemetry.lateralG).toFixed(1)}G</span>
+              </div>
             </div>
           </div>
         </div>

@@ -64,4 +64,25 @@ export const ASSET_LEDGER: AssetLedgerEntry[] = [
     licence: 'CC0 (inline SVG) / ISC License (Lucide)',
     phase: 1,
   },
+  {
+    asset: 'Dynamic Day / Dusk / Night Atmospheric Sky Dome & Procedural Starfield GLSL Shader',
+    category: 'Texture',
+    source: 'Original in-project GLSL ShaderMaterial (arenaBuilder + graphicsPresets)',
+    licence: 'CC0 / Project Original',
+    phase: 2,
+  },
+  {
+    asset: 'Selective HDR Bloom (UnrealBloomPass) & Custom Peripheral Radial Speed Motion Blur GLSL Pass',
+    category: 'Physics / Engine',
+    source: 'Three.js addons EffectComposer + Original GLSL RadialSpeedBlurShader (postProcessing)',
+    licence: 'MIT License (Three.js) / CC0 Original Shader',
+    phase: 2,
+  },
+  {
+    asset: 'Procedural Nocturnal Motorsport Synth Soundtrack & 3-Bus Web Audio Mixer (Engine / SFX / Music)',
+    category: 'Audio',
+    source: 'Original Web Audio API 64-step procedural synthesizer (audioEngine + audioModel)',
+    licence: 'CC0 / Project Original',
+    phase: 2,
+  },
 ];

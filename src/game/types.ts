@@ -8,6 +8,12 @@ export type SpeedUnit = 'kmh' | 'mph';
 
 export type SpawnZone = 'arena' | 'circuit';
 
+export type TimeOfDay = 'day' | 'dusk' | 'night';
+
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
+export type RendererBackend = 'webgpu' | 'webgl2';
+
 export interface CarPhysicsSpec {
   id: string;
   name: string;
@@ -44,6 +50,15 @@ export interface DrivingSettings {
   speedUnit: SpeedUnit;
   steerSensitivity: number;
   audioMuted?: boolean;
+  timeOfDay: TimeOfDay;
+  graphicsQuality: GraphicsQuality;
+  bloomEnabled: boolean;
+  motionBlurEnabled: boolean;
+  musicEnabled: boolean;
+  masterVolume: number;
+  engineVolume: number;
+  sfxVolume: number;
+  musicVolume: number;
 }
 
 export interface ControlInput {
@@ -59,6 +74,7 @@ export interface ControlInput {
   cameraJustPressed: boolean;
   pauseJustPressed: boolean;
   assistToggleJustPressed: boolean;
+  timeOfDayJustPressed: boolean;
   source: 'keyboard' | 'gamepad';
 }
 
@@ -93,6 +109,8 @@ export interface DriftScoreState {
   lastEventTimerSec: number;
   driftZoneMultiplier: number;
   activeZoneTag: 'none' | 'clipping' | 'underpass' | 'airtime';
+  bonusCalloutText: string;
+  bonusCalloutTimerSec: number;
 }
 
 export interface CarDamageState {

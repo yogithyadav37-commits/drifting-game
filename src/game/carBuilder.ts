@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { QualityPreset, TimeOfDayPreset } from './graphicsPresets';
 import type { CarPhysicsSpec, VehicleTelemetry } from './types';
 
 export interface SculptedCarRig {
@@ -13,6 +14,8 @@ export interface SculptedCarRig {
   brakeLightMaterial: THREE.MeshStandardMaterial;
   reverseLightMaterial: THREE.MeshStandardMaterial;
   contactShadow: THREE.Mesh;
+  applyLightingPreset: (preset: TimeOfDayPreset) => void;
+  applyQualityLod: (quality: QualityPreset) => void;
   updateVisuals: (telemetry: VehicleTelemetry, dt: number) => void;
   dispose: () => void;
 }
@@ -57,6 +60,72 @@ function createCarbonWeaveTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createHeadlightBeamTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 256);
+
+  // Soft feathered elliptical light throw (zero hard polygon edges!)
+  ctx.save();
+  ctx.translate(64, 152);
+  ctx.scale(0.95, 1.55);
+  const grad = ctx.createRadialGradient(0, 52, 4, 0, 0, 62);
+  grad.addColorStop(0, 'rgba(225, 240, 255, 0.34)');
+  grad.addColorStop(0.32, 'rgba(210, 232, 255, 0.16)');
+  grad.addColorStop(0.68, 'rgba(195, 220, 255, 0.05)');
+  grad.addColorStop(1, 'rgba(190, 215, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 62, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createRearGlowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255, 59, 48, 0.55)');
+  grad.addColorStop(0.45, 'rgba(255, 36, 26, 0.18)');
+  grad.addColorStop(1, 'rgba(255, 24, 16, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createNumberPlateTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#0e1117';
+  ctx.fillRect(0, 0, 256, 72);
+  ctx.fillStyle = '#FF3B30';
+  ctx.fillRect(0, 0, 28, 72);
+  ctx.strokeStyle = 'rgba(242,244,248,0.35)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 252, 68);
+  ctx.fillStyle = '#F2F4F8';
+  ctx.font = '700 36px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('APEX-01', 142, 38);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
  * Builds the hero Kuroda RS-7 widebody drift coupe as a 14+ part sculpted Three.js Group.
  * Includes beveled side-profile hull, fastback greenhouse, tinted glass, visible interior
@@ -82,11 +151,11 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
   // --- PBR Material Palette (distinct roughness/metalness contrast across parts) ---
   const paintMaterial = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x1a1e26, // Deep Satin Graphite Titanium
-      metalness: 0.72,
-      roughness: 0.24,
+      color: 0x161b24, // Deep Satin Midnight Graphite
+      metalness: 0.78,
+      roughness: 0.2,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
+      clearcoatRoughness: 0.06,
     })
   );
 
@@ -205,8 +274,10 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
   const rotorMaterial = track(
     new THREE.MeshStandardMaterial({
       color: 0x8e96a3,
+      emissive: 0xff4414,
+      emissiveIntensity: 0.0,
       metalness: 0.85,
-      roughness: 0.36,
+      roughness: 0.34,
     })
   );
 
@@ -474,13 +545,60 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
     chassisTiltGroup.add(strake);
   }
 
-  // Twin titanium exhaust tips
-  const exhaustGeo = track(new THREE.CylinderGeometry(0.052, 0.056, 0.22, 12));
+  // Twin titanium exhaust tips + dynamic backfire flame cones (shift pops, downshift blips & overrun)
+  const exhaustGeo = track(new THREE.CylinderGeometry(0.054, 0.058, 0.24, 12));
   exhaustGeo.rotateX(Math.PI / 2);
+
+  const flameOuterGeo = track(new THREE.ConeGeometry(0.085, 0.62, 10, 1, true));
+  flameOuterGeo.rotateX(Math.PI / 2);
+  flameOuterGeo.translate(0, 0, 0.31);
+  const flameOuterMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xff6222,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const flameCoreGeo = track(new THREE.ConeGeometry(0.048, 0.42, 8, 1, true));
+  flameCoreGeo.rotateX(Math.PI / 2);
+  flameCoreGeo.translate(0, 0, 0.21);
+  const flameCoreMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x7fd4ff,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const exhaustFlameGroups: THREE.Group[] = [];
   for (const ex of [-0.42, 0.42]) {
     const exhaust = new THREE.Mesh(exhaustGeo, chromeMaterial);
     exhaust.position.set(ex, 0.11, 2.18);
     chassisTiltGroup.add(exhaust);
+
+    const flameGroup = new THREE.Group();
+    flameGroup.position.set(ex, 0.11, 2.28);
+    flameGroup.visible = false;
+    flameGroup.add(new THREE.Mesh(flameOuterGeo, flameOuterMat));
+    flameGroup.add(new THREE.Mesh(flameCoreGeo, flameCoreMat));
+    chassisTiltGroup.add(flameGroup);
+    exhaustFlameGroups.push(flameGroup);
+  }
+
+  // Fastback carbon rear window louver slats mounted flush above fastback rear glass
+  const louverGeo = track(new THREE.BoxGeometry(1.12, 0.022, 0.095));
+  for (let i = 0; i < 4; i++) {
+    const louver = new THREE.Mesh(louverGeo, carbonMaterial);
+    louver.position.set(0, 0.905 - i * 0.078, 0.8 + i * 0.17);
+    louver.rotation.x = 0.32;
+    chassisTiltGroup.add(louver);
   }
 
   // Swan-Neck GT Rear Wing (grouped so heavy rear impacts visibly bend or shear it off!)
@@ -540,21 +658,101 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
   hlRight.rotation.z = -0.06;
   chassisTiltGroup.add(hlRight);
 
-  // Smoked rear light housing + full-width Signal Vermilion brake bar
-  const rearHousingGeo = track(new THREE.BoxGeometry(1.66, 0.14, 0.06));
+  // Soft additive road headlight beam cones (individually disabled when headlights break!)
+  const beamTex = track(createHeadlightBeamTexture());
+  const beamLeftMat = track(
+    new THREE.MeshBasicMaterial({
+      map: beamTex,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const beamRightMat = track(
+    new THREE.MeshBasicMaterial({
+      map: beamTex,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const beamGeo = track(new THREE.PlaneGeometry(3.2, 10.5));
+  beamGeo.rotateX(-Math.PI / 2);
+  const beamLeft = new THREE.Mesh(beamGeo, beamLeftMat);
+  beamLeft.position.set(-0.74, -0.04, -7.25);
+  beamLeft.renderOrder = 2;
+  chassisTiltGroup.add(beamLeft);
+
+  const beamRight = new THREE.Mesh(beamGeo, beamRightMat);
+  beamRight.position.set(0.74, -0.04, -7.25);
+  beamRight.renderOrder = 2;
+  chassisTiltGroup.add(beamRight);
+
+  // Real dynamic headlight SpotLight throwing forward onto tarmac, props & barriers at Dusk/Night (GPU Medium/High)
+  const headlightSpot = new THREE.SpotLight(0xdceeff, 0, 52, Math.PI * 0.24, 0.55, 1.35);
+  headlightSpot.position.set(0, 0.42, -2.08);
+  headlightSpot.castShadow = false;
+  const headlightSpotTarget = new THREE.Object3D();
+  headlightSpotTarget.position.set(0, -0.3, -24);
+  chassisTiltGroup.add(headlightSpot);
+  chassisTiltGroup.add(headlightSpotTarget);
+  headlightSpot.target = headlightSpotTarget;
+
+  // Smoked rear light housing + full-width Signal Vermilion brake bar + twin outer LED wing blades
+  const rearHousingGeo = track(new THREE.BoxGeometry(1.68, 0.16, 0.06));
   const rearHousing = new THREE.Mesh(rearHousingGeo, interiorMatteMaterial);
   rearHousing.position.set(0, 0.43, 2.16);
   chassisTiltGroup.add(rearHousing);
 
-  const tailBarGeo = track(new THREE.BoxGeometry(1.58, 0.048, 0.07));
+  const tailBarGeo = track(new THREE.BoxGeometry(1.6, 0.048, 0.07));
   const tailBar = new THREE.Mesh(tailBarGeo, brakeLightMaterial);
-  tailBar.position.set(0, 0.44, 2.17);
+  tailBar.position.set(0, 0.45, 2.17);
   chassisTiltGroup.add(tailBar);
+
+  const tailWingGeo = track(new THREE.BoxGeometry(0.28, 0.045, 0.072));
+  for (const sx of [-0.66, 0.66]) {
+    const tailWing = new THREE.Mesh(tailWingGeo, brakeLightMaterial);
+    tailWing.position.set(sx, 0.39, 2.17);
+    chassisTiltGroup.add(tailWing);
+  }
 
   const revLightGeo = track(new THREE.BoxGeometry(0.32, 0.032, 0.07));
   const revLight = new THREE.Mesh(revLightGeo, reverseLightMaterial);
   revLight.position.set(0, 0.38, 2.17);
   chassisTiltGroup.add(revLight);
+
+  // Crisp APEX-01 rear motorsport plate mounted flush on rear fascia
+  const plateTex = track(createNumberPlateTexture());
+  const plateMat = track(
+    new THREE.MeshStandardMaterial({
+      map: plateTex,
+      roughness: 0.35,
+      metalness: 0.2,
+    })
+  );
+  const plateMesh = new THREE.Mesh(track(new THREE.BoxGeometry(0.5, 0.14, 0.028)), plateMat);
+  plateMesh.position.set(0, 0.26, 2.21);
+  chassisTiltGroup.add(plateMesh);
+
+  // Dynamic rear asphalt crimson taillight / brake glow bloom
+  const rearGlowTex = track(createRearGlowTexture());
+  const rearGlowMat = track(
+    new THREE.MeshBasicMaterial({
+      map: rearGlowTex,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const rearGlowGeo = track(new THREE.PlaneGeometry(3.4, 3.2));
+  rearGlowGeo.rotateX(-Math.PI / 2);
+  const rearGlowMesh = new THREE.Mesh(rearGlowGeo, rearGlowMat);
+  rearGlowMesh.position.set(0, -0.05, 3.1);
+  rearGlowMesh.renderOrder = 2;
+  chassisTiltGroup.add(rearGlowMesh);
 
   // --- 8. Four Articulated Multi-Spoke Wheels with Brake Discs & Vermilion Calipers ---
   const wheelRadius = spec.wheelRadiusM;
@@ -662,7 +860,44 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
   let rollVel = 0;
   let lastDamageImpactCount = -1;
   let flickerClock = 0;
+  let rotorHeat = 0;
+  let backfireTimer = 0;
+  let prevThrottle = 0;
+  let wasShifting = false;
   const baseBodyY = chassisTiltGroup.position.y;
+
+  // Dynamic Day/Dusk/Night lighting & quality LOD state
+  let headlightBaseEmissive = 2.6;
+  let headlightBaseBeamOpacity = 0.68;
+  let headlightBaseSpotIntensity = 14.0;
+  let rearGlowTimeScale = 1.0;
+  let spotLightAllowedByQuality = !isSoftwareGl;
+
+  const secondaryDetailObjects: THREE.Object3D[] = [
+    rollCage,
+    steerWheel,
+    diffuserBase,
+    plateMesh,
+  ];
+
+  const applyLightingPreset = (preset: TimeOfDayPreset) => {
+    headlightBaseEmissive = preset.headlightEmissive;
+    headlightBaseBeamOpacity = preset.headlightBeamOpacity;
+    headlightBaseSpotIntensity = preset.headlightSpotIntensity;
+    rearGlowTimeScale = preset.rearGlowScale;
+  };
+
+  const applyQualityLod = (quality: QualityPreset) => {
+    spotLightAllowedByQuality = !isSoftwareGl && quality.headlightSpotEnabled;
+    const showFineDetails = quality.lodTier >= 1;
+    for (let i = 0; i < secondaryDetailObjects.length; i++) {
+      secondaryDetailObjects[i].visible = showFineDetails;
+    }
+    const cast = !isSoftwareGl && quality.shadowsEnabled;
+    lowerBodyMesh.castShadow = cast;
+    roofMesh.castShadow = cast;
+    wingBlade.castShadow = cast;
+  };
 
   const applyChassisMeshDeformation = (dmg: VehicleTelemetry['damage']) => {
     const arr = lowerPosAttr.array as Float32Array;
@@ -748,26 +983,71 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
       applyChassisMeshDeformation(dmg);
     }
 
-    // Dynamic headlight & brake light response (with electrical flicker / blackout when damaged!)
+    // Dynamic headlight & road beam response (with electrical flicker / blackout when damaged!)
     const flickerPulse = Math.sin(flickerClock * 42) > 0.35 ? 1 : 0.08;
+    const rightFlicker = Math.sin(flickerClock * 35 + 1.4) > 0.2 ? 1 : 0.12;
+    let leftBeamFactor = 1;
+    let rightBeamFactor = 1;
     if (dmg) {
-      headlightLeftMaterial.emissiveIntensity = dmg.headlightLeftBroken
-        ? 0.0
-        : dmg.front > 0.24
-          ? 2.6 * flickerPulse
-          : 2.6;
-      headlightRightMaterial.emissiveIntensity = dmg.headlightRightBroken
-        ? 0.0
-        : dmg.front > 0.28
-          ? 2.6 * (Math.sin(flickerClock * 35 + 1.4) > 0.2 ? 1 : 0.12)
-          : 2.6;
+      leftBeamFactor = dmg.headlightLeftBroken ? 0 : dmg.front > 0.24 ? flickerPulse : 1;
+      rightBeamFactor = dmg.headlightRightBroken ? 0 : dmg.front > 0.28 ? rightFlicker : 1;
     }
+    headlightLeftMaterial.emissiveIntensity = headlightBaseEmissive * leftBeamFactor;
+    headlightRightMaterial.emissiveIntensity = headlightBaseEmissive * rightBeamFactor;
+
+    const beamVisibleThreshold = headlightBaseBeamOpacity > 0.02;
+    beamLeft.visible = beamVisibleThreshold && leftBeamFactor > 0.05;
+    beamRight.visible = beamVisibleThreshold && rightBeamFactor > 0.05;
+    beamLeftMat.opacity = headlightBaseBeamOpacity * leftBeamFactor;
+    beamRightMat.opacity = headlightBaseBeamOpacity * rightBeamFactor;
+
+    const combinedHeadlightHealth = (leftBeamFactor + rightBeamFactor) * 0.5;
+    headlightSpot.intensity =
+      spotLightAllowedByQuality && headlightBaseSpotIntensity > 0.1
+        ? headlightBaseSpotIntensity * combinedHeadlightHealth
+        : 0;
 
     const braking = telemetry.brake > 0.08 || telemetry.handbrake;
-    const baseBrakeGlow = braking ? 5.2 : 1.4;
-    brakeLightMaterial.emissiveIntensity =
-      dmg && dmg.taillightDamaged ? baseBrakeGlow * (0.25 + 0.75 * flickerPulse) : baseBrakeGlow;
+    const baseBrakeGlow = braking ? 5.6 : 1.5;
+    const tailFactor = dmg && dmg.taillightDamaged ? 0.25 + 0.75 * flickerPulse : 1;
+    brakeLightMaterial.emissiveIntensity = baseBrakeGlow * tailFactor;
+    rearGlowMat.opacity = Math.min(0.95, (braking ? 0.74 : 0.34) * rearGlowTimeScale * tailFactor);
+    rearGlowMesh.visible = rearGlowMat.opacity > 0.03;
     reverseLightMaterial.emissiveIntensity = telemetry.gear === -1 ? 3.5 : 0.0;
+
+    // Glowing heated brake rotors under hard braking at speed
+    const heatInput =
+      telemetry.brake > 0.18 && telemetry.speedKmh > 22
+        ? telemetry.brake * Math.min(1, telemetry.speedKmh / 90) * 2.4
+        : -0.55;
+    rotorHeat = THREE.MathUtils.clamp(rotorHeat + heatInput * safeDt, 0, 1);
+    rotorMaterial.emissiveIntensity = rotorHeat * rotorHeat * 2.6;
+
+    // Dynamic twin exhaust backfire flames on shift cuts, downshift blips, clutch kicks & high-RPM lift-off!
+    const justStartedShift = telemetry.isShifting && !wasShifting && telemetry.rpm > 3400;
+    wasShifting = telemetry.isShifting;
+    const liftOffPop = prevThrottle > 0.55 && telemetry.throttle < 0.12 && telemetry.rpm > 5200;
+    prevThrottle = telemetry.throttle;
+
+    if (justStartedShift || liftOffPop || telemetry.clutchKickActive) {
+      backfireTimer = Math.max(backfireTimer, telemetry.clutchKickActive ? 0.18 : 0.14);
+    } else if (telemetry.revLimiterActive) {
+      backfireTimer = Math.max(backfireTimer, 0.07);
+    } else if (backfireTimer > 0) {
+      backfireTimer = Math.max(0, backfireTimer - safeDt);
+    }
+
+    const flameActive = backfireTimer > 0.005;
+    for (let i = 0; i < exhaustFlameGroups.length; i++) {
+      const fg = exhaustFlameGroups[i];
+      fg.visible = flameActive;
+      if (flameActive) {
+        const pulse = 0.65 + 0.55 * Math.abs(Math.sin(flickerClock * 68 + i * 2.1));
+        const lenScale = pulse * (0.7 + (backfireTimer / 0.18) * 0.75);
+        fg.scale.set(0.85 + pulse * 0.35, 0.85 + pulse * 0.35, lenScale);
+        fg.rotation.z = flickerClock * 18 + i;
+      }
+    }
 
     // Crisp motorsport squat under acceleration & dive under braking (tight coilover range)
     const targetPitch = THREE.MathUtils.clamp(
@@ -831,6 +1111,8 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
     brakeLightMaterial,
     reverseLightMaterial,
     contactShadow,
+    applyLightingPreset,
+    applyQualityLod,
     updateVisuals,
     dispose,
   };

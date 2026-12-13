@@ -12,7 +12,7 @@ import {
   stepDrivetrain,
   type DrivetrainState,
 } from './tyrePhysics';
-import { createInitialDriftState, stepDriftScoring } from './driftScoring';
+import { awardPropSmashBonus, createInitialDriftState, stepDriftScoring } from './driftScoring';
 import {
   applyCarImpactDamage,
   computeDamageHandlingModifiers,
@@ -387,8 +387,8 @@ export class RapierVehicleWorld {
     }
 
     if (this.activeSpawnZone === 'circuit') {
-      // Spawn cleanly on Outer Circuit North Start/Finish straight facing East (+X -> rotY = -PI/2)
-      this.spawnPos.set(-14, 0.58, -142);
+      // Spawn cleanly 28m before Outer Circuit Start/Finish Gantry facing East (+X -> rotY = -PI/2)
+      this.spawnPos.set(-28, 0.58, -142);
       this.spawnHeading = -Math.PI / 2;
     } else {
       // Spawn on Central Arena Start Grid facing North (-Z) toward Container #1 & North Circuit Gate
@@ -890,6 +890,7 @@ export class RapierVehicleWorld {
       if (disp > 0.32 || pSpeed > 1.6) {
         this.propSmashedFlags[i] = true;
         this.propsSmashedCount += 1;
+        awardPropSmashBonus(this.driftState, s.kind);
         this.lastPropSmashEvent = {
           kind: s.kind,
           speedRatio: clamp(postSpeed / 22, 0.3, 1.0),

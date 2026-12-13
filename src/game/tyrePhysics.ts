@@ -25,7 +25,7 @@ export const HERO_CAR_SPEC: CarPhysicsSpec = {
   brakeForceN: 17600,
   handbrakeRearGripScale: 0.22,
   frontGripPeak: 1.32, // Balanced FR sports front bite — crisp turn-in without snapping nose into curve
-  rearGripPeak: 1.20, // Predictable rear traction that holds your chosen drift line instead of washing out
+  rearGripPeak: 1.15, // Sweet-spot FR rear traction for effortless power-oversteer & silky angle control
   driftSlipBias: 0.56,
   topSpeedKmh: 118, // Controllable low-speed drift envelope with authentic circuit momentum
   dragCoeff: 0.42,
@@ -49,7 +49,7 @@ export const FRONT_TYRE_PARAMS: PacejkaParams = {
 export const REAR_TYRE_PARAMS: PacejkaParams = {
   B: 5.5,
   C: 1.30,
-  D: 1.20,
+  D: 1.15,
   E: 0.58,
 };
 
@@ -724,18 +724,18 @@ export function computeCombinedTyreForces(
   const longRatio = clamp(Math.abs(requestedLongForceN) / Math.max(maxLongTractionN, 1), 0, 1.8);
   const slideFactor = clamp((Math.abs(slipAngleRad) - 0.08) / 0.36, 0, 1);
 
-  // Smooth, progressive rear power-slip so rear tyres hold cornering line instead of dropping to ice
+  // Smooth, progressive rear power-slip so throttle breaks rear traction cleanly into a controllable slide
   const rearPowerSlipScale = isRear
     ? isCounterSteering
-      ? clamp(1 - clamp(throttle, 0, 1) * 0.18, 0.68, 1.0)
-      : clamp(1 - clamp(throttle, 0, 1) * (0.2 + slideFactor * 0.3), 0.46, 1.0)
+      ? clamp(1 - clamp(throttle, 0, 1) * 0.2, 0.66, 1.0)
+      : clamp(1 - clamp(throttle, 0, 1) * (0.24 + slideFactor * 0.34), 0.38, 1.0)
     : 1.0;
 
   const lateralAvailability = isRear
     ? clamp(
-        Math.sqrt(Math.max(0.28, 1 - Math.min(longRatio, 0.85) * Math.min(longRatio, 0.85))) *
+        Math.sqrt(Math.max(0.24, 1 - Math.min(longRatio, 0.87) * Math.min(longRatio, 0.87))) *
           rearPowerSlipScale,
-        isCounterSteering ? 0.52 : 0.38,
+        isCounterSteering ? 0.50 : 0.31,
         1.0
       )
     : clamp(

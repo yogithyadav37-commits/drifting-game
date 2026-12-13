@@ -1,4 +1,4 @@
-import type { DriftScoreState } from './types';
+import type { DestructiblePropKind, DriftScoreState } from './types';
 
 export const DRIFT_CONFIG = {
   minSlipAngleDeg: 10, // angle needed to START a drift
@@ -28,7 +28,37 @@ export function createInitialDriftState(): DriftScoreState {
     lastEventTimerSec: 0,
     driftZoneMultiplier: 1,
     activeZoneTag: 'none',
+    bonusCalloutText: '',
+    bonusCalloutTimerSec: 0,
   };
+}
+
+const PROP_SMASH_POINTS: Record<DestructiblePropKind, { pts: number; label: string }> = {
+  cone: { pts: 200, label: 'CONE SMASH' },
+  bollard: { pts: 200, label: 'BOLLARD SMASH' },
+  barrel: { pts: 350, label: 'BARREL SMASH' },
+  tyre_stack: { pts: 500, label: 'TYRE SMASH' },
+};
+
+/**
+ * Awards bonus points when smashing a destructible map prop.
+ * Adds directly to the active drift chain (multiplied by combo!) or straight to totalScore if cruising.
+ */
+export function awardPropSmashBonus(
+  state: DriftScoreState,
+  kind: DestructiblePropKind
+): number {
+  const meta = PROP_SMASH_POINTS[kind];
+  const bonus = meta.pts * Math.max(1, state.comboMultiplier);
+  if (state.isDrifting) {
+    state.currentScore += bonus;
+    state.graceTimerSec = Math.max(state.graceTimerSec, DRIFT_CONFIG.graceWindowSec * 0.75);
+  } else {
+    state.totalScore += bonus;
+  }
+  state.bonusCalloutText = `${meta.label} +${bonus.toLocaleString()}`;
+  state.bonusCalloutTimerSec = 1.45;
+  return bonus;
 }
 
 export interface DriftStepInput {
@@ -81,6 +111,13 @@ export function stepDriftScoring(state: DriftScoreState, input: DriftStepInput):
     if (state.lastEventTimerSec === 0) {
       state.lastEvent = 'none';
       state.lastEventPoints = 0;
+    }
+  }
+
+  if (state.bonusCalloutTimerSec > 0) {
+    state.bonusCalloutTimerSec = Math.max(0, state.bonusCalloutTimerSec - dt);
+    if (state.bonusCalloutTimerSec === 0) {
+      state.bonusCalloutText = '';
     }
   }
 

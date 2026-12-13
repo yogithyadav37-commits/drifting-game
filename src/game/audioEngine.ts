@@ -1,4 +1,9 @@
-import { computeEngineAudioParams } from './audioModel';
+import {
+  computeAudioBusGains,
+  computeEngineAudioParams,
+  computeMusicStepParams,
+  type AudioMixSettings,
+} from './audioModel';
 import type { VehicleTelemetry } from './types';
 
 function createSoftClipCurve(drive = 1.65): Float32Array<ArrayBuffer> {
@@ -40,17 +45,30 @@ function createPinkNoiseBuffer(ctx: AudioContext, durationSec = 2.5): AudioBuffe
   return buf;
 }
 
+const DEFAULT_MIX: AudioMixSettings = {
+  audioMuted: false,
+  musicEnabled: true,
+  masterVolume: 0.78,
+  engineVolume: 0.88,
+  sfxVolume: 0.84,
+  musicVolume: 0.46,
+};
+
 /**
- * Studio-grade procedural Web Audio motorsport synthesizer.
- * - Custom warm inline-6 harmonic PeriodicWave oscillators (zero buzzy sawtooth / zero mosquito sine whine)
- * - Soft-clipped exhaust saturation + dual-stage warm lowpass cabinet filtering + bass shelf
- * - Realistic ignition-cut upshift thump, exhaust overrun burbles, downshift rev-match bark, and soft waste-gate air flutter
- * - Dual-layer asphalt rubber scrub & gentle tyre howl
- * - Master dynamics compressor + warm ceiling filter
+ * Studio-grade procedural Web Audio motorsport engine & multi-bus mixer.
+ * - Independent mix buses: Engine (inline-6 harmonics, intake, shift thumps, BOV, burbles),
+ *   SFX (asphalt tyre scrub/howl, wall impacts, prop smashes), and Music (toggleable procedural
+ *   nocturnal motorsport synth soundtrack that responds subtly to speed & drift combos).
+ * - Master dynamics compressor + warm ceiling filter prevent harsh peaks or clipping.
  */
 export class ProceduralDriftAudio {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private engineBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private musicFilter: BiquadFilterNode | null = null;
+
   private engineGain: GainNode | null = null;
   private engineFilter1: BiquadFilterNode | null = null;
   private engineFilter2: BiquadFilterNode | null = null;
@@ -66,13 +84,18 @@ export class ProceduralDriftAudio {
   private noiseSource: AudioBufferSourceNode | null = null;
   private pinkNoiseBuffer: AudioBuffer | null = null;
 
-  private muted = false;
+  private mix: AudioMixSettings = { ...DEFAULT_MIX };
   private unlocked = false;
   private prevThrottle = 0;
   private prevGear = 1;
   private boostPressure = 0;
   private burbleCooldown = 0;
   private revLimiterClock = 0;
+
+  // Procedural motorsport dark-synth sequencer state (122 BPM -> 16th note = 0.12295s)
+  private musicStepAccum = 0;
+  private musicStepIndex = 0;
+  private readonly stepDurationSec = 60 / 122 / 4;
 
   public unlock(): void {
     if (this.unlocked) {
@@ -91,7 +114,7 @@ export class ProceduralDriftAudio {
       const ctx = new AudioCtx();
       this.ctx = ctx;
 
-      // Master dynamics compressor + gentle warm ceiling filter (prevents any harsh highs or clipping)
+      // Master dynamics compressor + warm ceiling filter
       const compressor = ctx.createDynamicsCompressor();
       compressor.threshold.value = -14;
       compressor.knee.value = 18;
@@ -104,12 +127,36 @@ export class ProceduralDriftAudio {
       warmCeiling.frequency.value = 2600;
       warmCeiling.Q.value = 0.65;
 
+      const gains = computeAudioBusGains(this.mix, false);
+
       const master = ctx.createGain();
-      master.gain.value = this.muted ? 0 : 0.34;
+      master.gain.value = gains.masterGain;
       master.connect(warmCeiling);
       warmCeiling.connect(compressor);
       compressor.connect(ctx.destination);
       this.masterGain = master;
+
+      // Independent mix buses
+      const engineBus = ctx.createGain();
+      engineBus.gain.value = gains.engineBusGain;
+      engineBus.connect(master);
+      this.engineBus = engineBus;
+
+      const sfxBus = ctx.createGain();
+      sfxBus.gain.value = gains.sfxBusGain;
+      sfxBus.connect(master);
+      this.sfxBus = sfxBus;
+
+      const musicFilter = ctx.createBiquadFilter();
+      musicFilter.type = 'lowpass';
+      musicFilter.frequency.value = 620;
+      musicFilter.Q.value = 0.85;
+      const musicBus = ctx.createGain();
+      musicBus.gain.value = gains.musicBusGain;
+      musicFilter.connect(musicBus);
+      musicBus.connect(master);
+      this.musicFilter = musicFilter;
+      this.musicBus = musicBus;
 
       // Custom warm inline-6 exhaust PeriodicWave (rich fundamental + 2nd/3rd/4th, smoothly rolled off highs)
       const coreReal = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0]);
@@ -124,7 +171,7 @@ export class ProceduralDriftAudio {
       const subImag = new Float32Array([0, 1.0, 0.28, 0.06]);
       const subWave = ctx.createPeriodicWave(subReal, subImag, { disableNormalization: false });
 
-      // Engine bus: oscillators -> warm soft-clipper -> bass shelf -> dual-stage lowpass -> engineGain -> master
+      // Engine chain -> engineBus
       const shaper = ctx.createWaveShaper();
       shaper.curve = createSoftClipCurve(1.65);
       shaper.oversample = '2x';
@@ -151,7 +198,7 @@ export class ProceduralDriftAudio {
       bassShelf.connect(engFilter1);
       engFilter1.connect(engFilter2);
       engFilter2.connect(engGain);
-      engGain.connect(master);
+      engGain.connect(engineBus);
 
       this.engineFilter1 = engFilter1;
       this.engineFilter2 = engFilter2;
@@ -195,7 +242,7 @@ export class ProceduralDriftAudio {
       noiseSrc.buffer = pinkBuf;
       noiseSrc.loop = true;
 
-      // Intake induction roar (warm low-mid breathiness under load)
+      // Intake induction roar -> engineBus
       const intakeFilter = ctx.createBiquadFilter();
       intakeFilter.type = 'bandpass';
       intakeFilter.frequency.value = 280;
@@ -204,11 +251,11 @@ export class ProceduralDriftAudio {
       intakeGain.gain.value = 0;
       noiseSrc.connect(intakeFilter);
       intakeFilter.connect(intakeGain);
-      intakeGain.connect(master);
+      intakeGain.connect(engineBus);
       this.intakeFilter = intakeFilter;
       this.intakeGain = intakeGain;
 
-      // Primary asphalt rubber scrub (warm, gritty 410–620 Hz)
+      // Primary asphalt rubber scrub -> sfxBus
       const scrubFilter = ctx.createBiquadFilter();
       scrubFilter.type = 'bandpass';
       scrubFilter.frequency.value = 460;
@@ -217,11 +264,11 @@ export class ProceduralDriftAudio {
       scrubGain.gain.value = 0;
       noiseSrc.connect(scrubFilter);
       scrubFilter.connect(scrubGain);
-      scrubGain.connect(master);
+      scrubGain.connect(sfxBus);
       this.scrubFilter = scrubFilter;
       this.scrubGain = scrubGain;
 
-      // Secondary gentle tyre howl (soft, warm, strictly below 1 kHz)
+      // Secondary gentle tyre howl -> sfxBus
       const howlFilter = ctx.createBiquadFilter();
       howlFilter.type = 'bandpass';
       howlFilter.frequency.value = 820;
@@ -230,7 +277,7 @@ export class ProceduralDriftAudio {
       howlGain.gain.value = 0;
       noiseSrc.connect(howlFilter);
       howlFilter.connect(howlGain);
-      howlGain.connect(master);
+      howlGain.connect(sfxBus);
       this.howlFilter = howlFilter;
       this.howlGain = howlGain;
 
@@ -243,10 +290,94 @@ export class ProceduralDriftAudio {
     }
   }
 
+  public applyMix(next: Partial<AudioMixSettings>): void {
+    this.mix = { ...this.mix, ...next };
+    if (!this.ctx || !this.masterGain || !this.engineBus || !this.sfxBus || !this.musicBus) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const g = computeAudioBusGains(this.mix, false);
+    this.masterGain.gain.setTargetAtTime(g.masterGain, now, 0.04);
+    this.engineBus.gain.setTargetAtTime(g.engineBusGain, now, 0.04);
+    this.sfxBus.gain.setTargetAtTime(g.sfxBusGain, now, 0.04);
+    this.musicBus.gain.setTargetAtTime(g.musicBusGain, now, 0.05);
+  }
+
   public setMuted(muted: boolean): void {
-    this.muted = muted;
-    if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.34, this.ctx.currentTime, 0.04);
+    this.applyMix({ audioMuted: muted });
+  }
+
+  private scheduleMusicStep(tel: VehicleTelemetry): void {
+    if (!this.ctx || !this.musicFilter || !this.pinkNoiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const step = computeMusicStepParams(
+      this.musicStepIndex,
+      tel.speedKmh,
+      tel.drift.isDrifting,
+      tel.drift.comboMultiplier
+    );
+    this.musicStepIndex = (this.musicStepIndex + 1) % 64;
+
+    this.musicFilter.frequency.setTargetAtTime(step.filterCutoffHz, now, 0.08);
+
+    // 1. Warm muffled sub-kick on quarter notes
+    if (step.kickHit) {
+      const kick = this.ctx.createOscillator();
+      const kg = this.ctx.createGain();
+      kick.type = 'sine';
+      kick.frequency.setValueAtTime(118, now);
+      kick.frequency.exponentialRampToValueAtTime(42, now + 0.095);
+      kg.gain.setValueAtTime(0.32, now);
+      kg.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
+      kick.connect(kg);
+      kg.connect(this.musicFilter);
+      kick.start(now);
+      kick.stop(now + 0.15);
+    }
+
+    // 2. Driving nocturnal analog-triangle bass pulse
+    const bass = this.ctx.createOscillator();
+    const bg = this.ctx.createGain();
+    bass.type = 'triangle';
+    bass.frequency.setValueAtTime(step.bassFreqHz, now);
+    bg.gain.setValueAtTime(0.001, now);
+    bg.gain.linearRampToValueAtTime(0.18, now + 0.012);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + this.stepDurationSec * 0.92);
+    bass.connect(bg);
+    bg.connect(this.musicFilter);
+    bass.start(now);
+    bass.stop(now + this.stepDurationSec);
+
+    // 3. Soft filtered hi-hat pulse
+    if (step.hatHit) {
+      const hat = this.ctx.createBufferSource();
+      hat.buffer = this.pinkNoiseBuffer;
+      const hf = this.ctx.createBiquadFilter();
+      hf.type = 'bandpass';
+      hf.frequency.setValueAtTime(1950, now);
+      hf.Q.value = 2.2;
+      const hg = this.ctx.createGain();
+      hg.gain.setValueAtTime(step.hatAccent ? 0.08 : 0.045, now);
+      hg.gain.exponentialRampToValueAtTime(0.0005, now + 0.042);
+      hat.connect(hf);
+      hf.connect(hg);
+      hg.connect(this.musicFilter);
+      hat.start(now, Math.random() * 1.4, 0.05);
+    }
+
+    // 4. Atmospheric minor-key synth arpeggio pluck
+    if (step.arpFreqHz !== null) {
+      const arp = this.ctx.createOscillator();
+      const ag = this.ctx.createGain();
+      arp.type = 'sine';
+      arp.frequency.setValueAtTime(step.arpFreqHz, now);
+      ag.gain.setValueAtTime(0.001, now);
+      ag.gain.linearRampToValueAtTime(0.11, now + 0.014);
+      ag.gain.exponentialRampToValueAtTime(0.0008, now + this.stepDurationSec * 1.45);
+      arp.connect(ag);
+      ag.connect(this.musicFilter);
+      arp.start(now);
+      arp.stop(now + this.stepDurationSec * 1.5);
     }
   }
 
@@ -254,10 +385,9 @@ export class ProceduralDriftAudio {
    * Deep sequential/manual upshift exhaust thump + subtle crackle pop.
    */
   private triggerShiftThump(strength: number, isDownshift = false): void {
-    if (!this.ctx || !this.masterGain || !this.pinkNoiseBuffer || this.muted) return;
+    if (!this.ctx || !this.engineBus || !this.pinkNoiseBuffer || this.mix.audioMuted) return;
     const now = this.ctx.currentTime;
 
-    // 1. Tight low-end mechanical driveline / exhaust thump
     const thumpOsc = this.ctx.createOscillator();
     const thumpGain = this.ctx.createGain();
     thumpOsc.type = 'sine';
@@ -266,11 +396,10 @@ export class ProceduralDriftAudio {
     thumpGain.gain.setValueAtTime(0.14 * strength, now);
     thumpGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.11);
     thumpOsc.connect(thumpGain);
-    thumpGain.connect(this.masterGain);
+    thumpGain.connect(this.engineBus);
     thumpOsc.start(now);
     thumpOsc.stop(now + 0.12);
 
-    // 2. Warm low-passed exhaust crackle / burble puff
     const puff = this.ctx.createBufferSource();
     puff.buffer = this.pinkNoiseBuffer;
     const puffFilter = this.ctx.createBiquadFilter();
@@ -282,7 +411,7 @@ export class ProceduralDriftAudio {
     puffGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.085);
     puff.connect(puffFilter);
     puffFilter.connect(puffGain);
-    puffGain.connect(this.masterGain);
+    puffGain.connect(this.engineBus);
     puff.start(now, Math.random() * 1.4, 0.1);
   }
 
@@ -290,7 +419,7 @@ export class ProceduralDriftAudio {
    * Soft air-whoosh waste-gate flutter (filtered pink noise pulses, zero piercing sine beep).
    */
   private triggerAirFlutter(strength: number): void {
-    if (!this.ctx || !this.masterGain || !this.pinkNoiseBuffer || this.muted) return;
+    if (!this.ctx || !this.engineBus || !this.pinkNoiseBuffer || this.mix.audioMuted) return;
     const now = this.ctx.currentTime;
     const pulses = strength > 0.65 ? 3 : 2;
 
@@ -313,7 +442,7 @@ export class ProceduralDriftAudio {
 
       src.connect(filter);
       filter.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.engineBus);
       src.start(t0, Math.random() * 1.5, 0.065);
     }
   }
@@ -322,7 +451,7 @@ export class ProceduralDriftAudio {
    * Subtle low-end exhaust overrun burbles on throttle lift from high RPM.
    */
   private triggerOverrunBurble(intensity: number): void {
-    if (!this.ctx || !this.masterGain || !this.pinkNoiseBuffer || this.muted) return;
+    if (!this.ctx || !this.engineBus || !this.pinkNoiseBuffer || this.mix.audioMuted) return;
     const now = this.ctx.currentTime;
     const count = 2 + (intensity > 0.65 ? 1 : 0);
 
@@ -341,17 +470,16 @@ export class ProceduralDriftAudio {
 
       src.connect(f);
       f.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.engineBus);
       src.start(t0, Math.random() * 1.5, 0.065);
     }
   }
 
   public triggerImpact(strength: number): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.sfxBus || this.mix.audioMuted) return;
     const now = this.ctx.currentTime;
     const s = Math.max(0.2, Math.min(1, strength));
 
-    // 1. Heavy low-frequency chassis thud
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'sine';
@@ -360,11 +488,10 @@ export class ProceduralDriftAudio {
     g.gain.setValueAtTime(Math.min(0.46, 0.28 * s), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.25);
 
-    // 2. Metallic sheet-metal crunch & scrape burst
     if (this.pinkNoiseBuffer) {
       const crunch = this.ctx.createBufferSource();
       crunch.buffer = this.pinkNoiseBuffer;
@@ -378,10 +505,9 @@ export class ProceduralDriftAudio {
       cg.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
       crunch.connect(bp);
       bp.connect(cg);
-      cg.connect(this.masterGain);
+      cg.connect(this.sfxBus);
       crunch.start(now, Math.random() * 1.2, 0.26);
 
-      // 3. Carbon / headlight glass scatter on harder hits
       if (s > 0.45) {
         for (let i = 0; i < 3; i++) {
           const t0 = now + 0.02 + i * 0.04;
@@ -396,7 +522,7 @@ export class ProceduralDriftAudio {
           hgain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.055);
           clatter.connect(hf);
           hf.connect(hgain);
-          hgain.connect(this.masterGain);
+          hgain.connect(this.sfxBus);
           clatter.start(t0, Math.random() * 1.2, 0.065);
         }
       }
@@ -404,7 +530,7 @@ export class ProceduralDriftAudio {
   }
 
   public triggerPropSmash(kind: 'cone' | 'barrel' | 'tyre_stack' | 'bollard', speedRatio: number): void {
-    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!this.ctx || !this.sfxBus || this.mix.audioMuted) return;
     const now = this.ctx.currentTime;
     const s = Math.max(0.25, Math.min(1, speedRatio));
 
@@ -417,7 +543,7 @@ export class ProceduralDriftAudio {
     g.gain.setValueAtTime(0.14 * s, now);
     g.gain.exponentialRampToValueAtTime(0.0008, now + 0.12);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.sfxBus);
     osc.start(now);
     osc.stop(now + 0.13);
 
@@ -433,20 +559,35 @@ export class ProceduralDriftAudio {
       pg.gain.exponentialRampToValueAtTime(0.0008, now + 0.09);
       pop.connect(f);
       f.connect(pg);
-      pg.connect(this.masterGain);
+      pg.connect(this.sfxBus);
       pop.start(now, Math.random() * 1.2, 0.1);
     }
   }
 
   public update(tel: VehicleTelemetry, dt: number, paused: boolean): void {
-    if (!this.unlocked || !this.ctx || !this.masterGain) return;
-    const now = this.ctx.currentTime;
-
-    if (paused || this.muted) {
-      this.masterGain.gain.setTargetAtTime(0, now, 0.05);
+    if (!this.unlocked || !this.ctx || !this.masterGain || !this.engineBus || !this.sfxBus || !this.musicBus) {
       return;
     }
-    this.masterGain.gain.setTargetAtTime(0.34, now, 0.05);
+    const now = this.ctx.currentTime;
+    const gains = computeAudioBusGains(this.mix, paused);
+
+    this.masterGain.gain.setTargetAtTime(gains.masterGain, now, 0.045);
+    this.engineBus.gain.setTargetAtTime(gains.engineBusGain, now, 0.045);
+    this.sfxBus.gain.setTargetAtTime(gains.sfxBusGain, now, 0.045);
+    this.musicBus.gain.setTargetAtTime(gains.musicBusGain, now, 0.06);
+
+    if (paused || this.mix.audioMuted || gains.masterGain <= 0.0005) {
+      return;
+    }
+
+    // Procedural motorsport soundtrack pulse sequencer
+    if (gains.musicBusGain > 0.001) {
+      this.musicStepAccum += Math.min(dt, 0.1);
+      if (this.musicStepAccum >= this.stepDurationSec) {
+        this.musicStepAccum %= this.stepDurationSec;
+        this.scheduleMusicStep(tel);
+      }
+    }
 
     this.burbleCooldown = Math.max(0, this.burbleCooldown - dt);
 

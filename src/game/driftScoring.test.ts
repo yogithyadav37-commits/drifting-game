@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createInitialDriftState, stepDriftScoring } from './driftScoring';
+import { awardPropSmashBonus, createInitialDriftState, stepDriftScoring } from './driftScoring';
 
 test('Drift scoring initiates above threshold, scales with combo and clipping zone, and banks on clean exit', () => {
   let state = createInitialDriftState();
@@ -164,4 +164,34 @@ test('Releasing steering mid-drift (low 7 deg glide or wide 90 deg angle) never 
   assert.equal(state.isDrifting, true, 'wide slip angle without wall impact must NOT zero out drift');
   assert.ok(state.currentScore > beforeWide, 'score must stay intact and grow during wide slide');
 });
+
+test('Smashing map props awards combo-scaled bonus points and timed HUD callout', () => {
+  let state = createInitialDriftState();
+
+  // Cruising prop smash adds directly to totalScore
+  const cruiseBonus = awardPropSmashBonus(state, 'cone');
+  assert.equal(cruiseBonus, 200);
+  assert.equal(state.totalScore, 200);
+  assert.match(state.bonusCalloutText, /CONE SMASH \+200/);
+  assert.ok(state.bonusCalloutTimerSec > 1.0);
+
+  // Build a 2x drift chain and smash a drift barrel -> 350 * 2 = +700 added to active drift!
+  for (let i = 0; i < 25; i++) {
+    state = stepDriftScoring(state, {
+      dt: 0.1,
+      speedKmh: 76,
+      slipAngleDeg: 32,
+      groundedWheels: 4,
+      wallImpactStrength: 0,
+      inClippingZone: false,
+    });
+  }
+  assert.ok(state.comboMultiplier >= 2);
+  const beforeSmash = state.currentScore;
+  const barrelBonus = awardPropSmashBonus(state, 'barrel');
+  assert.equal(barrelBonus, 350 * state.comboMultiplier);
+  assert.equal(state.currentScore, beforeSmash + barrelBonus);
+  assert.match(state.bonusCalloutText, /BARREL SMASH/);
+});
+
 

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeEngineAudioParams } from './audioModel';
+import {
+  computeAudioBusGains,
+  computeEngineAudioParams,
+  computeMusicStepParams,
+} from './audioModel';
 
 const BASE_TEL = {
   rpm: 3200,
@@ -82,3 +86,58 @@ test('Tyre scrub audio stays warm asphalt texture below 1 kHz and mutes when air
   assert.equal(airborne.scrubGain, 0, 'airborne tyres must not scrub');
   assert.equal(airborne.howlGain, 0, 'airborne tyres must not howl');
 });
+
+test('Audio bus mixer respects mute, pause, music toggle, and independent channel sliders', () => {
+  const active = computeAudioBusGains(
+    {
+      audioMuted: false,
+      musicEnabled: true,
+      masterVolume: 0.8,
+      engineVolume: 0.9,
+      sfxVolume: 0.7,
+      musicVolume: 0.5,
+    },
+    false
+  );
+  assert.ok(active.masterGain > 0);
+  assert.ok(active.engineBusGain > active.sfxBusGain);
+  assert.ok(active.musicBusGain > 0);
+
+  const musicOff = computeAudioBusGains(
+    {
+      audioMuted: false,
+      musicEnabled: false,
+      masterVolume: 0.8,
+      engineVolume: 0.9,
+      sfxVolume: 0.7,
+      musicVolume: 0.5,
+    },
+    false
+  );
+  assert.equal(musicOff.musicBusGain, 0);
+  assert.ok(musicOff.engineBusGain > 0);
+
+  const paused = computeAudioBusGains(
+    {
+      audioMuted: false,
+      musicEnabled: true,
+      masterVolume: 1,
+      engineVolume: 1,
+      sfxVolume: 1,
+      musicVolume: 1,
+    },
+    true
+  );
+  assert.equal(paused.masterGain, 0);
+});
+
+test('Procedural motorsport synth soundtrack stays warm and energizes filter during drifts', () => {
+  const idleStep = computeMusicStepParams(0, 0, false, 1);
+  const driftStep = computeMusicStepParams(0, 130, true, 4);
+
+  assert.equal(idleStep.kickHit, true);
+  assert.ok(idleStep.bassFreqHz > 50 && idleStep.bassFreqHz < 90);
+  assert.ok(driftStep.filterCutoffHz > idleStep.filterCutoffHz);
+  assert.ok(driftStep.filterCutoffHz <= 1160);
+});
+

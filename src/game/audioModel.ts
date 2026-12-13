@@ -113,3 +113,93 @@ export function computeEngineAudioParams(
     exhaustLoad: load,
   };
 }
+
+export interface AudioMixSettings {
+  audioMuted: boolean;
+  musicEnabled: boolean;
+  masterVolume: number;
+  engineVolume: number;
+  sfxVolume: number;
+  musicVolume: number;
+}
+
+export interface AudioBusGains {
+  masterGain: number;
+  engineBusGain: number;
+  sfxBusGain: number;
+  musicBusGain: number;
+}
+
+export function computeAudioBusGains(mix: AudioMixSettings, paused: boolean): AudioBusGains {
+  if (paused || mix.audioMuted) {
+    return { masterGain: 0, engineBusGain: 0, sfxBusGain: 0, musicBusGain: 0 };
+  }
+  const curve = (v: number) => Math.pow(clamp(v, 0, 1), 1.35);
+  return {
+    masterGain: 0.42 * curve(mix.masterVolume),
+    engineBusGain: 1.0 * curve(mix.engineVolume),
+    sfxBusGain: 1.0 * curve(mix.sfxVolume),
+    musicBusGain: mix.musicEnabled ? 0.34 * curve(mix.musicVolume) : 0,
+  };
+}
+
+export interface MusicStepParams {
+  kickHit: boolean;
+  hatHit: boolean;
+  hatAccent: boolean;
+  bassFreqHz: number;
+  arpFreqHz: number | null;
+  filterCutoffHz: number;
+}
+
+// 4-bar D-minor nocturnal motorsport synth progression (64 sixteenth-note steps)
+const BAR_ROOT_MIDI = [38, 34, 31, 33]; // D2, Bb1, G1, A1
+const ARP_OFFSETS_SEMITONES = [12, 15, 19, 24, 19, 15, 17, 19];
+
+function midiToHz(midi: number): number {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+/**
+ * Deterministic 64-step procedural motorsport dark-synth soundtrack step evaluator.
+ * Filter cutoff remains strictly warm (460–1160 Hz) so the music adds pulse & atmosphere
+ * without ever competing with or muddying the inline-6 exhaust note.
+ */
+export function computeMusicStepParams(
+  stepIndex: number,
+  speedKmh: number,
+  isDrifting: boolean,
+  comboMultiplier: number
+): MusicStepParams {
+  const step = ((Math.floor(stepIndex) % 64) + 64) % 64;
+  const bar = Math.floor(step / 16);
+  const beatStep = step % 16;
+
+  const rootMidi = BAR_ROOT_MIDI[bar];
+  const octaveJump = beatStep % 4 === 2 ? 12 : 0;
+  const bassFreqHz = midiToHz(rootMidi + octaveJump);
+
+  const kickHit = beatStep === 0 || beatStep === 4 || beatStep === 8 || beatStep === 12;
+  const hatHit = beatStep % 2 === 1 || (isDrifting && beatStep % 4 === 2);
+  const hatAccent = beatStep === 2 || beatStep === 6 || beatStep === 10 || beatStep === 14;
+
+  const speedEnergy = clamp((speedKmh - 20) / 140, 0, 1);
+  const driftEnergy = isDrifting ? clamp(0.35 + (comboMultiplier - 1) * 0.16, 0.35, 1) : 0;
+  const energy = clamp(speedEnergy * 0.65 + driftEnergy * 0.55, 0, 1);
+
+  const playArp = beatStep % 2 === 0 && (energy > 0.18 || beatStep % 4 === 0);
+  const arpSemi = ARP_OFFSETS_SEMITONES[(step >> 1) % ARP_OFFSETS_SEMITONES.length];
+  const arpFreqHz = playArp ? midiToHz(rootMidi + arpSemi) : null;
+
+  const filterCutoffHz = clamp(460 + energy * 680, 460, 1160);
+
+  return {
+    kickHit,
+    hatHit,
+    hatAccent,
+    bassFreqHz,
+    arpFreqHz,
+    filterCutoffHz,
+  };
+}
+

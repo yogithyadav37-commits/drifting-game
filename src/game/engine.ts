@@ -1,10 +1,23 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildProvingGroundArena, type ArenaBuildResult } from './arenaBuilder';
 import { ProceduralDriftAudio } from './audioEngine';
 import { buildHeroDriftCar, type SculptedCarRig } from './carBuilder';
+import {
+  QUALITY_PRESETS,
+  TIME_OF_DAY_PRESETS,
+  nextTimeOfDay,
+  type QualityPreset,
+  type TimeOfDayPreset,
+} from './graphicsPresets';
 import { InputHub } from './inputHub';
+import { PostProcessingPipeline } from './postProcessing';
 import { RapierVehicleWorld } from './rapierVehicle';
+import {
+  applyQualityToRenderer,
+  createRendererBundle,
+  detectSoftwareGl,
+  type RendererBundle,
+} from './rendererFactory';
 import { HERO_CAR_SPEC } from './tyrePhysics';
 import type {
   ArenaMapData,
@@ -14,14 +27,37 @@ import type {
   VehicleTelemetry,
 } from './types';
 
-function detectSoftwareGl(): boolean {
-  const gl = document.createElement('canvas').getContext('webgl2');
-  if (!gl) return true;
-  const ext = gl.getExtension('WEBGL_debug_renderer_info');
-  const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-  const gpu = String(gl.getParameter(param));
-  gl.getExtension('WEBGL_lose_context')?.loseContext();
-  return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+function createSoftSmokeCloudTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const puffs = [
+    { x: 64, y: 64, r: 52, a: 0.42 },
+    { x: 46, y: 56, r: 36, a: 0.32 },
+    { x: 82, y: 58, r: 34, a: 0.30 },
+    { x: 58, y: 80, r: 34, a: 0.28 },
+    { x: 74, y: 44, r: 30, a: 0.26 },
+    { x: 42, y: 74, r: 28, a: 0.22 },
+  ];
+
+  for (const pf of puffs) {
+    const grad = ctx.createRadialGradient(pf.x, pf.y, 2, pf.x, pf.y, pf.r);
+    grad.addColorStop(0, `rgba(255, 255, 255, ${pf.a})`);
+    grad.addColorStop(0.55, `rgba(240, 244, 250, ${pf.a * 0.45})`);
+    grad.addColorStop(1, 'rgba(230, 236, 245, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(pf.x, pf.y, pf.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 // Reusable zero-GC math scratchpad
@@ -34,6 +70,8 @@ const _desiredLookAt = new THREE.Vector3();
 const _currentLookAt = new THREE.Vector3();
 const _velDir = new THREE.Vector3();
 const _smokeDummy = new THREE.Object3D();
+const _smokeSpinQuat = new THREE.Quaternion();
+const _smokeAxisZ = new THREE.Vector3(0, 0, 1);
 const _skidDummy = new THREE.Object3D();
 const _fxDummy = new THREE.Object3D();
 const _fxColor = new THREE.Color();
@@ -52,6 +90,8 @@ interface SmokeParticle {
   age: number;
   maxAge: number;
   baseScale: number;
+  rotZ: number;
+  spinRate: number;
 }
 
 interface SparkParticle {
@@ -99,10 +139,16 @@ export class ApexDriftEngine {
   private callbacks: ApexDriftEngineCallbacks;
   private isSoftwareGl: boolean;
 
+  private rendererBundle: RendererBundle | null = null;
   private renderer!: THREE.WebGLRenderer;
+  private postProcessing: PostProcessingPipeline | null = null;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
+  private hemiLight!: THREE.HemisphereLight;
   private keyLight!: THREE.DirectionalLight;
+  private rimLight!: THREE.DirectionalLight;
+  private activeTimePreset: TimeOfDayPreset = TIME_OF_DAY_PRESETS.dusk;
+  private activeQualityPreset: QualityPreset = QUALITY_PRESETS.high;
 
   private arena!: ArenaBuildResult;
   private carRig!: SculptedCarRig;
@@ -113,6 +159,7 @@ export class ApexDriftEngine {
   // Pooled tyre & engine-bay smoke ring buffer (zero GC)
   private smokePool: SmokeParticle[] = [];
   private smokeMesh!: THREE.InstancedMesh;
+  private smokeTexture: THREE.CanvasTexture | null = null;
   private smokeCursor = 0;
   private smokeEmitAccum = 0;
   private engineSmokeAccum = 0;
@@ -146,14 +193,14 @@ export class ApexDriftEngine {
   private disposed = false;
   private initialized = false;
   private pendingStart = false;
-  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private lastTimestamp = 0;
   private physicsAccum = 0;
   private titleOrbitAngle = 0.55;
   private hudEmitAccum = 0;
   private hitstopTimer = 0;
   private cameraTrauma = 0;
-  private currentFov = 58;
+  private currentFov = 56;
+  private wasAirborne = false;
   private smoothedVelDir = new THREE.Vector3(0, 0, -1);
 
   private resizeObserver: ResizeObserver | null = null;
@@ -176,47 +223,58 @@ export class ApexDriftEngine {
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
 
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
-    this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2)
+    this.activeTimePreset = TIME_OF_DAY_PRESETS[this.settings.timeOfDay] ?? TIME_OF_DAY_PRESETS.dusk;
+    this.activeQualityPreset = QUALITY_PRESETS[this.settings.graphicsQuality] ?? QUALITY_PRESETS.high;
+
+    const bundle = await createRendererBundle(
+      width,
+      height,
+      this.activeQualityPreset,
+      this.activeTimePreset.exposure
     );
-    this.renderer.setSize(width, height);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    if (this.disposed) {
+      bundle.dispose();
+      return;
+    }
+    this.rendererBundle = bundle;
+    this.renderer = bundle.renderer;
+    this.isSoftwareGl = bundle.isSoftwareGl;
 
     this.container.innerHTML = '';
     this.container.appendChild(this.renderer.domElement);
 
-    // Scene with deep twilight dusk sky & wide horizon fog covering entire Outer Drift Circuit
+    // Scene with dynamic Day / Dusk / Night sky reflections & atmospheric fog
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x111520);
-    this.scene.fog = new THREE.FogExp2(0x111520, 0.0021);
+    this.scene.background = new THREE.Color(this.activeTimePreset.backgroundHex);
+    this.scene.fog = new THREE.FogExp2(
+      this.activeTimePreset.fogHex,
+      this.activeTimePreset.fogDensity
+    );
+    this.scene.environment = bundle.envRenderTarget.texture;
+    this.scene.environmentIntensity = this.activeTimePreset.envIntensity;
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
-    this.scene.environment = this.envRenderTarget.texture;
-    roomEnv.dispose();
-    pmrem.dispose();
+    this.camera = new THREE.PerspectiveCamera(56, width / height, 0.15, 1300);
 
-    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.15, 1150);
+    this.hemiLight = new THREE.HemisphereLight(
+      this.activeTimePreset.hemiSkyHex,
+      this.activeTimePreset.hemiGroundHex,
+      this.activeTimePreset.hemiIntensity
+    );
+    this.hemiLight.position.set(0, 60, 0);
+    this.scene.add(this.hemiLight);
 
-    const hemi = new THREE.HemisphereLight(0x7ca2d6, 0x1d1c22, 0.94);
-    hemi.position.set(0, 60, 0);
-    this.scene.add(hemi);
-
-    this.keyLight = new THREE.DirectionalLight(0xffd7b0, 2.15);
-    this.keyLight.position.set(36, 52, 28);
-    this.keyLight.castShadow = !this.isSoftwareGl;
-    this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight = new THREE.DirectionalLight(
+      this.activeTimePreset.keyHex,
+      this.activeTimePreset.keyIntensity
+    );
+    this.keyLight.position.set(...this.activeTimePreset.keyOffset);
+    this.keyLight.castShadow = !this.isSoftwareGl && this.activeQualityPreset.shadowsEnabled;
+    this.keyLight.shadow.mapSize.set(
+      this.activeQualityPreset.shadowMapSize,
+      this.activeQualityPreset.shadowMapSize
+    );
     this.keyLight.shadow.camera.near = 5;
-    this.keyLight.shadow.camera.far = 140;
+    this.keyLight.shadow.camera.far = 155;
     const d = 28;
     this.keyLight.shadow.camera.left = -d;
     this.keyLight.shadow.camera.right = d;
@@ -227,16 +285,38 @@ export class ApexDriftEngine {
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0x5288d4, 0.85);
-    rimLight.position.set(-40, 24, -45);
-    this.scene.add(rimLight);
+    this.rimLight = new THREE.DirectionalLight(
+      this.activeTimePreset.rimHex,
+      this.activeTimePreset.rimIntensity
+    );
+    this.rimLight.position.set(...this.activeTimePreset.rimOffset);
+    this.scene.add(this.rimLight);
+
+    // Selective bloom + peripheral speed motion blur post-processing (bypassed on Software GL / Low)
+    this.postProcessing = new PostProcessingPipeline(
+      this.renderer,
+      this.scene,
+      this.camera,
+      width,
+      height,
+      this.isSoftwareGl
+    );
+    this.postProcessing.applySettings(
+      this.activeQualityPreset,
+      this.settings.bloomEnabled,
+      this.settings.motionBlurEnabled
+    );
 
     // Build Arena + Connected Outer Drift Circuit & Hero Car
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.arena = buildProvingGroundArena(maxAniso);
+    this.arena.applyLightingPreset(this.activeTimePreset);
+    this.arena.applyQualityLod(this.activeQualityPreset);
     this.scene.add(this.arena.group);
 
     this.carRig = buildHeroDriftCar(HERO_CAR_SPEC, this.isSoftwareGl);
+    this.carRig.applyLightingPreset(this.activeTimePreset);
+    this.carRig.applyQualityLod(this.activeQualityPreset);
     this.scene.add(this.carRig.root);
     this.scene.add(this.carRig.contactShadow);
 
@@ -262,20 +342,22 @@ export class ApexDriftEngine {
     }
     this.scene.add(this.skidMesh);
 
-    // Pooled tyre & damaged engine smoke instanced mesh
-    const smokeCount = 84;
-    const smokeGeo = new THREE.SphereGeometry(0.32, 12, 10);
-    const smokeMat = new THREE.MeshStandardMaterial({
+    // Pooled soft volumetric camera-facing tyre & engine-bay smoke cloud billboards
+    const smokeCount = 112;
+    this.smokeTexture = createSoftSmokeCloudTexture();
+    const smokeGeo = new THREE.PlaneGeometry(1.45, 1.45);
+    const smokeMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
-      roughness: 0.98,
-      metalness: 0.0,
+      map: this.smokeTexture,
       transparent: true,
-      opacity: 0.26,
+      opacity: 0.56,
       depthWrite: false,
+      side: THREE.DoubleSide,
     });
     this.smokeMesh = new THREE.InstancedMesh(smokeGeo, smokeMat, smokeCount);
     this.smokeMesh.frustumCulled = false;
-    _fxColor.setHex(0xdce2ec);
+    this.smokeMesh.renderOrder = 6;
+    _fxColor.setHex(0xe8eef6);
     for (let i = 0; i < smokeCount; i++) {
       this.smokePool.push({
         active: false,
@@ -288,6 +370,8 @@ export class ApexDriftEngine {
         age: 0,
         maxAge: 0.9,
         baseScale: 0.5,
+        rotZ: Math.random() * Math.PI * 2,
+        spinRate: (Math.random() - 0.5) * 2.2,
       });
       _smokeDummy.position.set(0, -50, 0);
       _smokeDummy.scale.setScalar(0.001);
@@ -405,7 +489,7 @@ export class ApexDriftEngine {
       return;
     }
 
-    this.audio.setMuted(Boolean(this.settings.audioMuted));
+    this.syncAudioMix();
     this.initialized = true;
 
     if (this.pendingStart) {
@@ -421,7 +505,7 @@ export class ApexDriftEngine {
       this.renderer.compile(this.scene, this.camera);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
 
     this.inputHub = new InputHub();
     this.inputHub.setEnabled(this.screenState === 'playing');
@@ -437,6 +521,96 @@ export class ApexDriftEngine {
     this.scheduleNextFrame();
   }
 
+  private renderFrame(): void {
+    if (this.postProcessing) {
+      this.postProcessing.render();
+    } else if (this.renderer) {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  private syncAudioMix(): void {
+    this.audio.applyMix({
+      audioMuted: Boolean(this.settings.audioMuted),
+      musicEnabled: this.settings.musicEnabled,
+      masterVolume: this.settings.masterVolume,
+      engineVolume: this.settings.engineVolume,
+      sfxVolume: this.settings.sfxVolume,
+      musicVolume: this.settings.musicVolume,
+    });
+  }
+
+  private applyTimeOfDayPreset(): void {
+    const preset = TIME_OF_DAY_PRESETS[this.settings.timeOfDay] ?? TIME_OF_DAY_PRESETS.dusk;
+    this.activeTimePreset = preset;
+
+    if (!this.scene || !this.renderer) return;
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.setHex(preset.backgroundHex);
+    } else {
+      this.scene.background = new THREE.Color(preset.backgroundHex);
+    }
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(preset.fogHex);
+      this.scene.fog.density = preset.fogDensity;
+    }
+    this.scene.environmentIntensity = preset.envIntensity;
+    this.renderer.toneMappingExposure = preset.exposure;
+
+    this.hemiLight.color.setHex(preset.hemiSkyHex);
+    this.hemiLight.groundColor.setHex(preset.hemiGroundHex);
+    this.hemiLight.intensity = preset.hemiIntensity;
+
+    this.keyLight.color.setHex(preset.keyHex);
+    this.keyLight.intensity = preset.keyIntensity;
+
+    this.rimLight.color.setHex(preset.rimHex);
+    this.rimLight.intensity = preset.rimIntensity;
+    this.rimLight.position.set(...preset.rimOffset);
+
+    this.arena?.applyLightingPreset(preset);
+    this.carRig?.applyLightingPreset(preset);
+
+    if (this.initialized) {
+      this.syncCarTransform(0.016);
+      this.renderFrame();
+    }
+  }
+
+  private applyGraphicsQualityPreset(): void {
+    const quality = QUALITY_PRESETS[this.settings.graphicsQuality] ?? QUALITY_PRESETS.high;
+    this.activeQualityPreset = quality;
+
+    if (!this.renderer) return;
+    applyQualityToRenderer(this.renderer, quality, this.isSoftwareGl);
+
+    if (this.keyLight) {
+      const shadowsOn = !this.isSoftwareGl && quality.shadowsEnabled;
+      this.keyLight.castShadow = shadowsOn;
+      if (
+        this.keyLight.shadow.mapSize.width !== quality.shadowMapSize ||
+        this.keyLight.shadow.mapSize.height !== quality.shadowMapSize
+      ) {
+        this.keyLight.shadow.map?.dispose();
+        this.keyLight.shadow.map = null;
+        this.keyLight.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
+      }
+    }
+
+    this.arena?.applyQualityLod(quality);
+    this.carRig?.applyQualityLod(quality);
+    this.postProcessing?.applySettings(
+      quality,
+      this.settings.bloomEnabled,
+      this.settings.motionBlurEnabled
+    );
+
+    if (this.initialized) {
+      this.syncCarTransform(0.016);
+      this.renderFrame();
+    }
+  }
+
   private handleResize(): void {
     if (this.disposed || !this.renderer || !this.camera) return;
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
@@ -444,6 +618,7 @@ export class ApexDriftEngine {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.postProcessing?.resize(width, height);
   }
 
   private snapCameraForCurrentState(): void {
@@ -487,7 +662,7 @@ export class ApexDriftEngine {
     this.inputHub.clearAll();
     this.inputHub.setEnabled(true);
     this.snapCameraForCurrentState();
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
     this.callbacks.onScreenStateChange('playing');
   }
 
@@ -519,7 +694,7 @@ export class ApexDriftEngine {
     this.cameraTrauma = 0;
     this.syncCarTransform(0.016);
     this.snapCameraForCurrentState();
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
     this.callbacks.onTelemetry(this.vehicleWorld.telemetry);
   }
 
@@ -532,7 +707,7 @@ export class ApexDriftEngine {
     this.cameraTrauma = 0;
     this.syncCarTransform(0.016);
     this.snapCameraForCurrentState();
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
     this.callbacks.onTelemetry(this.vehicleWorld.telemetry);
   }
 
@@ -540,7 +715,7 @@ export class ApexDriftEngine {
     if (this.disposed || !this.initialized) return;
     this.vehicleWorld.repairCar();
     this.syncCarTransform(0.016);
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
     this.callbacks.onTelemetry(this.vehicleWorld.telemetry);
   }
 
@@ -560,7 +735,7 @@ export class ApexDriftEngine {
     this.inputHub.setEnabled(true);
     this.syncCarTransform(0.016);
     this.snapCameraForCurrentState();
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
     this.callbacks.onScreenStateChange('playing');
     this.callbacks.onTelemetry(this.vehicleWorld.telemetry);
   }
@@ -578,16 +753,38 @@ export class ApexDriftEngine {
     this.inputHub.setEnabled(false);
     this.syncCarTransform(0.016);
     this.snapCameraForCurrentState();
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
     this.callbacks.onScreenStateChange('title');
     this.callbacks.onTelemetry(this.vehicleWorld.telemetry);
   }
 
   public updateSettings(partial: Partial<DrivingSettings>): void {
+    const prev = this.settings;
     this.settings = { ...this.settings, ...partial };
-    if (partial.audioMuted !== undefined) {
-      this.audio.setMuted(Boolean(partial.audioMuted));
+
+    if (
+      partial.audioMuted !== undefined ||
+      partial.musicEnabled !== undefined ||
+      partial.masterVolume !== undefined ||
+      partial.engineVolume !== undefined ||
+      partial.sfxVolume !== undefined ||
+      partial.musicVolume !== undefined
+    ) {
+      this.syncAudioMix();
     }
+
+    if (partial.timeOfDay !== undefined && partial.timeOfDay !== prev.timeOfDay) {
+      this.applyTimeOfDayPreset();
+    }
+
+    if (
+      (partial.graphicsQuality !== undefined && partial.graphicsQuality !== prev.graphicsQuality) ||
+      (partial.bloomEnabled !== undefined && partial.bloomEnabled !== prev.bloomEnabled) ||
+      (partial.motionBlurEnabled !== undefined && partial.motionBlurEnabled !== prev.motionBlurEnabled)
+    ) {
+      this.applyGraphicsQualityPreset();
+    }
+
     this.callbacks.onSettingsChange(this.settings);
   }
 
@@ -595,6 +792,10 @@ export class ApexDriftEngine {
     const order: DrivingSettings['cameraMode'][] = ['drift', 'chase', 'hood', 'orbit'];
     const nextIdx = (order.indexOf(this.settings.cameraMode) + 1) % order.length;
     this.updateSettings({ cameraMode: order[nextIdx] });
+  }
+
+  public cycleTimeOfDay(): void {
+    this.updateSettings({ timeOfDay: nextTimeOfDay(this.settings.timeOfDay) });
   }
 
   private resetSkidTrackers(): void {
@@ -877,31 +1078,35 @@ export class ApexDriftEngine {
   private emitSmokeFromRearWheels(dt: number): void {
     const tel = this.vehicleWorld.telemetry;
     const slipIntensity =
-      Math.max(0, (Math.abs(tel.slipAngleDeg) - 9) / 30) +
-      (tel.handbrake && tel.speedKmh > 12 ? 0.85 : 0) +
-      (tel.clutchKickActive ? 0.65 : 0);
+      Math.max(0, (Math.abs(tel.slipAngleDeg) - 8) / 26) +
+      (tel.handbrake && tel.speedKmh > 12 ? 0.9 : 0) +
+      (tel.clutchKickActive ? 0.72 : 0);
 
+    const smokeCap = Math.min(this.smokePool.length, this.activeQualityPreset.smokePoolLimit);
     let colorUpdated = false;
-    if (slipIntensity > 0.14 && tel.speedKmh > 12) {
-      this.smokeEmitAccum += dt * Math.min(48, 18 + slipIntensity * 28);
+    if (slipIntensity > 0.12 && tel.speedKmh > 12) {
+      const rateScale = smokeCap / this.smokePool.length;
+      this.smokeEmitAccum += dt * Math.min(62, 22 + slipIntensity * 34) * rateScale;
       while (this.smokeEmitAccum >= 1) {
         this.smokeEmitAccum -= 1;
         const rearWheel = tel.wheels[this.smokeCursor % 2 === 0 ? 2 : 3];
         if (!rearWheel.grounded) continue;
-        const idx = this.smokeCursor;
+        const idx = this.smokeCursor % smokeCap;
         const p = this.smokePool[idx];
-        this.smokeCursor = (this.smokeCursor + 1) % this.smokePool.length;
+        this.smokeCursor = (idx + 1) % smokeCap;
         p.active = true;
-        p.x = rearWheel.worldX + (Math.random() - 0.5) * 0.22;
-        p.y = 0.18;
-        p.z = rearWheel.worldZ + (Math.random() - 0.5) * 0.22;
-        p.vx = (Math.random() - 0.5) * 1.4;
-        p.vy = 0.9 + Math.random() * 1.1;
-        p.vz = (Math.random() - 0.5) * 1.4;
+        p.x = rearWheel.worldX + (Math.random() - 0.5) * 0.28;
+        p.y = 0.24;
+        p.z = rearWheel.worldZ + (Math.random() - 0.5) * 0.28;
+        p.vx = tel.velX * 0.14 + (Math.random() - 0.5) * 1.6;
+        p.vy = 0.75 + Math.random() * 0.95;
+        p.vz = tel.velZ * 0.14 + (Math.random() - 0.5) * 1.6;
         p.age = 0;
-        p.maxAge = 0.55 + Math.random() * 0.4;
-        p.baseScale = 0.35 + Math.min(0.65, slipIntensity * 0.45);
-        _fxColor.setHex(0xdce2ec);
+        p.maxAge = 0.65 + Math.random() * 0.45;
+        p.baseScale = 0.52 + Math.min(0.85, slipIntensity * 0.52);
+        p.rotZ = Math.random() * Math.PI * 2;
+        p.spinRate = (Math.random() - 0.5) * 2.4;
+        _fxColor.setHex(0xe8eef6);
         this.smokeMesh.setColorAt(idx, _fxColor);
         colorUpdated = true;
       }
@@ -910,14 +1115,14 @@ export class ApexDriftEngine {
     // Dark engine-bay smoke wisps when front chassis/radiator is heavily crumpled
     if (tel.damage.front > 0.45) {
       const severity = Math.min(1, (tel.damage.front - 0.45) / 0.55);
-      this.engineSmokeAccum += dt * (4 + severity * 10);
+      this.engineSmokeAccum += dt * (4.5 + severity * 10);
       if (this.engineSmokeAccum >= 1) {
         this.engineSmokeAccum -= 1;
         this.vehicleWorld.getChassisPose(_carPos, _carQuat);
         _carForward.set(0, 0, -1).applyQuaternion(_carQuat).normalize();
-        const idx = this.smokeCursor;
+        const idx = this.smokeCursor % smokeCap;
         const p = this.smokePool[idx];
-        this.smokeCursor = (this.smokeCursor + 1) % this.smokePool.length;
+        this.smokeCursor = (idx + 1) % smokeCap;
         p.active = true;
         p.x = _carPos.x + _carForward.x * 1.45 + (Math.random() - 0.5) * 0.35;
         p.y = _carPos.y + 0.65;
@@ -926,8 +1131,10 @@ export class ApexDriftEngine {
         p.vy = 1.4 + Math.random() * 0.9;
         p.vz = tel.velZ * 0.22 + (Math.random() - 0.5) * 0.7;
         p.age = 0;
-        p.maxAge = 0.65 + Math.random() * 0.35;
-        p.baseScale = 0.26 + severity * 0.28;
+        p.maxAge = 0.7 + Math.random() * 0.35;
+        p.baseScale = 0.42 + severity * 0.36;
+        p.rotZ = Math.random() * Math.PI * 2;
+        p.spinRate = (Math.random() - 0.5) * 2.6;
         _fxColor.setHex(0x282d36);
         this.smokeMesh.setColorAt(idx, _fxColor);
         colorUpdated = true;
@@ -951,14 +1158,23 @@ export class ApexDriftEngine {
         this.smokeMesh.setMatrixAt(i, _smokeDummy.matrix);
         continue;
       }
+      // Gentle air drag on rising smoke clouds
+      const drag = Math.exp(-1.8 * dt);
+      p.vx *= drag;
+      p.vz *= drag;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
-      const lifeRatio = p.age / p.maxAge;
-      const scale = p.baseScale * (0.65 + lifeRatio * 2.1) * (1 - lifeRatio * 0.35);
+
+      const life = p.age / p.maxAge;
+      // Smooth billow-out then clean dissolve shrink at tail end
+      const fadeCurve = life < 0.72 ? 1.0 : 1.0 - (life - 0.72) / 0.28;
+      const scale = p.baseScale * (0.55 + life * 2.15) * Math.max(0.02, fadeCurve);
+
       _smokeDummy.position.set(p.x, p.y, p.z);
+      _smokeSpinQuat.setFromAxisAngle(_smokeAxisZ, p.rotZ + p.age * p.spinRate);
+      _smokeDummy.quaternion.copy(this.camera.quaternion).multiply(_smokeSpinQuat);
       _smokeDummy.scale.setScalar(Math.max(0.01, scale));
-      _smokeDummy.rotation.set(p.age * 1.2, p.age * 0.8, 0);
       _smokeDummy.updateMatrix();
       this.smokeMesh.setMatrixAt(i, _smokeDummy.matrix);
     }
@@ -982,7 +1198,9 @@ export class ApexDriftEngine {
 
     this.carRig.updateVisuals(this.vehicleWorld.telemetry, dt);
 
-    this.keyLight.position.set(_carPos.x + 32, 48, _carPos.z + 26);
+    // Keep active Day/Dusk/Night key shadow frustum locked onto the player's car
+    const [kx, ky, kz] = this.activeTimePreset.keyOffset;
+    this.keyLight.position.set(_carPos.x + kx, ky, _carPos.z + kz);
     this.keyLight.target.position.set(_carPos.x, 0, _carPos.z);
   }
 
@@ -1017,7 +1235,7 @@ export class ApexDriftEngine {
       this.smoothedVelDir.lerp(_carForward, 1 - Math.exp(-4.5 * dt)).normalize();
     }
 
-    let targetFov = 58 + Math.min(11, tel.speedKmh * 0.085);
+    let targetFov = 56 + Math.min(12, tel.speedKmh * 0.105);
 
     if (this.settings.cameraMode === 'hood') {
       _desiredCamPos.copy(_carPos).addScaledVector(_carForward, 0.35);
@@ -1029,43 +1247,50 @@ export class ApexDriftEngine {
       targetFov = 68 + Math.min(8, tel.speedKmh * 0.06);
     } else if (this.settings.cameraMode === 'chase') {
       _desiredCamPos.set(
-        _carPos.x - _carForward.x * 6.5,
-        _carPos.y + 2.35,
-        _carPos.z - _carForward.z * 6.5
+        _carPos.x - _carForward.x * 6.2,
+        _carPos.y + 2.22,
+        _carPos.z - _carForward.z * 6.2
       );
       _desiredLookAt.set(
-        _carPos.x + _carForward.x * 5.0,
-        _carPos.y + 0.85,
-        _carPos.z + _carForward.z * 5.0
+        _carPos.x + _carForward.x * 5.2,
+        _carPos.y + 0.82,
+        _carPos.z + _carForward.z * 5.2
       );
       this.camera.position.lerp(_desiredCamPos, 1 - Math.exp(-9.0 * dt));
       _currentLookAt.lerp(_desiredLookAt, 1 - Math.exp(-13 * dt));
     } else if (this.settings.cameraMode === 'orbit') {
       _desiredCamPos.set(
-        _carPos.x - this.smoothedVelDir.x * 9.2,
-        _carPos.y + 4.4,
-        _carPos.z - this.smoothedVelDir.z * 9.2
+        _carPos.x - this.smoothedVelDir.x * 9.0,
+        _carPos.y + 4.3,
+        _carPos.z - this.smoothedVelDir.z * 9.0
       );
       _desiredLookAt.set(_carPos.x, _carPos.y + 0.7, _carPos.z);
       this.camera.position.lerp(_desiredCamPos, 1 - Math.exp(-6.0 * dt));
       _currentLookAt.lerp(_desiredLookAt, 1 - Math.exp(-10 * dt));
     } else {
-      const driftWeight = THREE.MathUtils.clamp((tel.speedKmh - 12) / 38, 0, 0.76);
+      const driftWeight = THREE.MathUtils.clamp((tel.speedKmh - 12) / 34, 0, 0.78);
       const camDirX = THREE.MathUtils.lerp(_carForward.x, this.smoothedVelDir.x, driftWeight);
       const camDirZ = THREE.MathUtils.lerp(_carForward.z, this.smoothedVelDir.z, driftWeight);
       const dirLen = Math.hypot(camDirX, camDirZ) || 1;
       const nx = camDirX / dirLen;
       const nz = camDirZ / dirLen;
 
-      _desiredCamPos.set(_carPos.x - nx * 6.8, _carPos.y + 2.42, _carPos.z - nz * 6.8);
+      // Subtle cinematic side-profile swing during deep slides so the smoking widebody stance shines
+      const sideSwing = THREE.MathUtils.clamp(tel.slipAngleDeg / 45, -1, 1) * 0.72;
+      const chaseDist = 6.18 + Math.min(0.45, Math.abs(tel.slipAngleDeg) * 0.01);
+      _desiredCamPos.set(
+        _carPos.x - nx * chaseDist - _carRight.x * sideSwing,
+        _carPos.y + 2.18,
+        _carPos.z - nz * chaseDist - _carRight.z * sideSwing
+      );
       _desiredLookAt.set(
-        _carPos.x + _carForward.x * 3.4 + nx * 2.6,
-        _carPos.y + 0.82,
-        _carPos.z + _carForward.z * 3.4 + nz * 2.6
+        _carPos.x + _carForward.x * 3.2 + nx * 2.8,
+        _carPos.y + 0.84,
+        _carPos.z + _carForward.z * 3.2 + nz * 2.8
       );
 
-      this.camera.position.lerp(_desiredCamPos, 1 - Math.exp(-8.5 * dt));
-      _currentLookAt.lerp(_desiredLookAt, 1 - Math.exp(-12.5 * dt));
+      this.camera.position.lerp(_desiredCamPos, 1 - Math.exp(-8.8 * dt));
+      _currentLookAt.lerp(_desiredLookAt, 1 - Math.exp(-13.0 * dt));
     }
 
     this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-6 * dt));
@@ -1151,6 +1376,9 @@ export class ApexDriftEngine {
       if (input.assistToggleJustPressed) {
         this.updateSettings({ countersteerAssist: !this.settings.countersteerAssist });
       }
+      if (input.timeOfDayJustPressed) {
+        this.cycleTimeOfDay();
+      }
       if (input.resetJustPressed) {
         this.vehicleWorld.resetCar(true);
         this.clearSmoke();
@@ -1217,14 +1445,30 @@ export class ApexDriftEngine {
       this.arena.flushDestructibleProps();
       this.syncCarTransform(simBudget);
       this.emitSkidMarks();
+
+      // Tactile suspension landing bump when touching down off a stunt jump
+      const airborneNow = this.vehicleWorld.telemetry.isAirborne;
+      if (this.wasAirborne && !airborneNow) {
+        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.28);
+      }
+      this.wasAirborne = airborneNow;
+
+      this.updateCamera(simBudget);
       this.emitSmokeFromRearWheels(simBudget);
       this.updateDamageFx(simBudget);
+    } else {
+      this.updateCamera(simBudget);
     }
 
     this.audio.update(this.vehicleWorld.telemetry, simBudget, this.screenState !== 'playing');
 
-    this.updateCamera(simBudget);
-    this.renderer.render(this.scene, this.camera);
+    this.postProcessing?.updateMotion(
+      this.vehicleWorld.telemetry.speedKmh,
+      this.vehicleWorld.telemetry.slipAngleDeg,
+      simBudget,
+      this.screenState === 'playing'
+    );
+    this.renderFrame();
 
     this.hudEmitAccum += simBudget;
     if (this.hudEmitAccum >= 0.065) {
@@ -1246,18 +1490,21 @@ export class ApexDriftEngine {
     this.vehicleWorld?.dispose();
     this.carRig?.dispose();
     this.arena?.dispose();
-    this.envRenderTarget?.dispose();
-    this.envRenderTarget = null;
+    this.postProcessing?.dispose();
+    this.postProcessing = null;
     this.skidMesh?.geometry.dispose();
     (this.skidMesh?.material as THREE.Material | undefined)?.dispose();
     this.smokeMesh?.geometry.dispose();
     (this.smokeMesh?.material as THREE.Material | undefined)?.dispose();
+    this.smokeTexture?.dispose();
+    this.smokeTexture = null;
     this.sparkMesh?.geometry.dispose();
     (this.sparkMesh?.material as THREE.Material | undefined)?.dispose();
     this.debrisMesh?.geometry.dispose();
     (this.debrisMesh?.material as THREE.Material | undefined)?.dispose();
     this.scuffMesh?.geometry.dispose();
     (this.scuffMesh?.material as THREE.Material | undefined)?.dispose();
-    this.renderer?.dispose();
+    this.rendererBundle?.dispose();
+    this.rendererBundle = null;
   }
 }
