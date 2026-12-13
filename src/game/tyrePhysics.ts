@@ -15,18 +15,18 @@ export const HERO_CAR_SPEC: CarPhysicsSpec = {
   suspensionStiffness: 34000,
   suspensionDamping: 5100,
   maxSteerRad: 1.05, // ~60 deg pro drift angle-kit steering lock so front tyres bite past deep slides
-  maxEngineTorqueNm: 425, // Crisp RWD turbo torque so throttle cleanly breaks rear traction & modulates drift angle
+  maxEngineTorqueNm: 455, // Punchy RWD drift power so throttle genuinely drives rear slip & angle
   maxRpm: 8500,
   idleRpm: 950,
   redlineRpm: 7600,
   // Realistic wide-spread 6-speed drift & touring gearbox (crisp drops + deep overdrive 5th/6th)
   gearRatios: [0, 3.65, 2.38, 1.72, 1.32, 1.04, 0.84],
   finalDrive: 5.15,
-  brakeForceN: 17200,
-  handbrakeRearGripScale: 0.2,
-  frontGripPeak: 1.44,
-  rearGripPeak: 1.12, // Realistic rear bite when gripping, breaks loose cleanly under power/weight transfer
-  driftSlipBias: 0.64,
+  brakeForceN: 17600,
+  handbrakeRearGripScale: 0.22,
+  frontGripPeak: 1.32, // Balanced FR sports front bite — crisp turn-in without snapping nose into curve
+  rearGripPeak: 1.20, // Predictable rear traction that holds your chosen drift line instead of washing out
+  driftSlipBias: 0.56,
   topSpeedKmh: 118, // Controllable low-speed drift envelope with authentic circuit momentum
   dragCoeff: 0.42,
   downforceCoeff: 0.92,
@@ -40,17 +40,17 @@ export interface PacejkaParams {
 }
 
 export const FRONT_TYRE_PARAMS: PacejkaParams = {
-  B: 7.2,
-  C: 1.34,
-  D: 1.44,
+  B: 6.4,
+  C: 1.32,
+  D: 1.32,
   E: 0.42,
 };
 
 export const REAR_TYRE_PARAMS: PacejkaParams = {
   B: 5.5,
-  C: 1.28,
-  D: 1.12,
-  E: 0.68,
+  C: 1.30,
+  D: 1.20,
+  E: 0.58,
 };
 
 export function clamp(value: number, min: number, max: number): number {
@@ -418,10 +418,13 @@ export function stepDrivetrain(
 }
 
 /**
- * Computes assisted front steering angle (radians).
- * - Crisp, progressive normal turn-in with rock-solid straight-line stability.
- * - Full 60-deg pro-drift lock unlocked when actively countersteering.
- * - Smooth automatic velocity-tracking front alignment during hands-off drift holds.
+ * Computes front steering angle (radians) with authentic drift steering geometry:
+ * - Speed-sensitive progressive inward lock (never slams 50 deg inward at speed).
+ * - Natural caster self-alignment toward velocity vector when hands are released mid-drift
+ *   so the car NEVER auto-dives deeper into the curve on its own.
+ * - Committing deeper into a curve happens ONLY when you actively hold inward steering,
+ *   proportionally unwinding countersteer / biting into the apex on demand.
+ * - Full pro-drift angle-kit unlocked smoothly when countersteering.
  */
 export function computeAssistedSteerAngle(
   rawSteerInput: number, // -1 (left) .. +1 (right)
@@ -436,65 +439,75 @@ export function computeAssistedSteerAngle(
     speed < 2.2 ? 0 : Math.atan2(localVelRightMps, Math.max(localVelForwardMps, 3.2));
   const absSlip = Math.abs(slipAngleRad);
 
-  const isActivelyCountering =
-    Math.abs(rawSteerInput) > 0.08 &&
-    absSlip > 0.08 &&
-    Math.sign(rawSteerInput) === Math.sign(slipAngleRad);
+  const absRaw = Math.abs(rawSteerInput);
+  // Nonlinear center-precision shaping: light taps stay gentle, full hold commits cleanly
+  const shapedSteer = Math.sign(rawSteerInput) * (0.45 * absRaw + 0.55 * absRaw * absRaw);
 
-  // Refined progressive normal steering (44 deg max, lightly calmed at high speed)
-  const normalMaxRad = Math.min(spec.maxSteerRad, 0.76);
-  const highSpeedScale = clamp(1 - Math.max(0, speed - 22) / 140, 0.68, 1.0);
-  const playerSteerRad = isActivelyCountering
-    ? rawSteerInput * spec.maxSteerRad
-    : rawSteerInput * normalMaxRad * highSpeedScale;
+  const isActivelyCountering =
+    absRaw > 0.08 && absSlip > 0.08 && Math.sign(rawSteerInput) === Math.sign(slipAngleRad);
+  const isDeepeningSlide =
+    absRaw > 0.08 && absSlip > 0.08 && Math.sign(rawSteerInput) !== Math.sign(slipAngleRad);
+
+  // Realistic speed-sensitive normal turn-in: ~32 deg at parking speed, tapering to ~16 deg at 100 km/h
+  const lowSpeedMaxRad = Math.min(spec.maxSteerRad, 0.56);
+  const speedSteerScale = clamp(1 - Math.max(0, speed - 7) / 42, 0.44, 1.0);
+  const normalInwardRad = shapedSteer * lowSpeedMaxRad * speedSteerScale;
 
   if (!assistEnabled || localVelForwardMps < 2.2) {
-    return clamp(playerSteerRad, -spec.maxSteerRad, spec.maxSteerRad);
+    if (isActivelyCountering) {
+      return clamp(rawSteerInput * spec.maxSteerRad, -spec.maxSteerRad, spec.maxSteerRad);
+    }
+    return clamp(normalInwardRad, -spec.maxSteerRad, spec.maxSteerRad);
   }
 
-  // In a right drift, slipAngleRad < 0 AND yawRateRadPerSec < 0 -> both add negative (left) countersteer
-  const counterSteerTarget = clamp(
-    slipAngleRad * 0.86 + yawRateRadPerSec * 0.085,
-    -spec.maxSteerRad * 0.94,
-    spec.maxSteerRad * 0.94
+  // Natural pneumatic-trail / caster alignment target (front tyres track velocity direction so car holds its arc!)
+  const casterAlignTarget = clamp(
+    slipAngleRad * 0.8 + yawRateRadPerSec * 0.06,
+    -spec.maxSteerRad * 0.88,
+    spec.maxSteerRad * 0.88
   );
 
+  // 1. Active countersteer: trim angle smoothly from neutral caster proportionally to press amount!
+  // Short/light presses only adjust drift angle by a few degrees; full hold cleanly straightens
+  // without snapping the front wheels massively past velocity and flipping drift direction.
   if (isActivelyCountering) {
-    const extraBiteRad = rawSteerInput * (0.3 + Math.abs(rawSteerInput) * 0.24);
-    const pastVelocityTarget = slipAngleRad + extraBiteRad + yawRateRadPerSec * 0.08;
-    const minDirectLock = rawSteerInput * spec.maxSteerRad * 0.78;
-    const chosen =
-      Math.abs(pastVelocityTarget) > Math.abs(minDirectLock) ? pastVelocityTarget : minDirectLock;
+    const shapedMag = 0.35 * absRaw + 0.65 * absRaw * absRaw;
+    const extraTrimRad = Math.sign(rawSteerInput) * shapedMag * 0.24;
+    const slipTrackTarget = slipAngleRad * 0.88 + extraTrimRad + yawRateRadPerSec * 0.04;
+    // Smoothly blend from neutral caster toward trimmed countersteer angle based on press amount
+    const pressBlend = clamp(0.35 + shapedMag * 0.65, 0, 1);
+    const chosen = casterAlignTarget * (1 - pressBlend) + slipTrackTarget * pressBlend;
     return clamp(chosen, -spec.maxSteerRad, spec.maxSteerRad);
   }
 
-  // Player steering INTO the slide: allow natural deepening up to ~40 deg before progressive assist steps in
-  const isDeepeningSlide =
-    Math.abs(rawSteerInput) > 0.14 &&
-    absSlip > 0.12 &&
-    Math.sign(rawSteerInput) !== Math.sign(slipAngleRad);
-
+  // 2. Actively steering INTO the curve mid-drift:
+  // Steer inward proportionally FROM the neutral caster alignment!
+  // Brief/light input gently tightens the line; holding full inward steer unwinds countersteer
+  // and bites into the apex to commit hard into tight curves!
   if (isDeepeningSlide) {
-    const spinGuardWeight = clamp((absSlip - 0.58) / 0.24, 0, 0.84);
-    const blended =
-      playerSteerRad * (1 - spinGuardWeight * 0.7) + counterSteerTarget * spinGuardWeight;
-    return clamp(blended, -spec.maxSteerRad, spec.maxSteerRad);
+    const maxInwardCommitRad = clamp(0.46 - Math.max(0, speed - 12) * 0.007, 0.28, 0.46);
+    const commitTarget = casterAlignTarget + shapedSteer * maxInwardCommitRad;
+    // Blend smoothly from normal entry steering into caster-relative commit as slip develops
+    const driftBlend = clamp((absSlip - 0.08) / 0.2, 0, 1);
+    const blended = normalInwardRad * (1 - driftBlend) + commitTarget * driftBlend;
+    return clamp(blended, -spec.maxSteerRad * 0.85, spec.maxSteerRad * 0.85);
   }
 
-  // Hands-off / neutral steer: subtle self-aligning caster torque (realistic front-wheel alignment,
-  // not full autopilot, so active countersteering & throttle feathering feel genuinely rewarding!)
-  const slipWeight = clamp((absSlip - 0.07) / 0.26, 0, 1);
-  const assistWeight = 0.2 + slipWeight * 0.44;
-  const blended = playerSteerRad * (1 - assistWeight * 0.25) + counterSteerTarget * assistWeight;
+  // 3. Hands-off / neutral steering mid-drift:
+  // Front tyres align smoothly with velocity vector so the car HOLDS your chosen drift angle & curve
+  // instead of auto-diving deeper into the inside wall!
+  const slipWeight = clamp((absSlip - 0.06) / 0.2, 0, 1);
+  const casterWeight = slipWeight * 0.88;
+  const blended = normalInwardRad * (1 - casterWeight) + casterAlignTarget * casterWeight;
   return clamp(blended, -spec.maxSteerRad, spec.maxSteerRad);
 }
 
 /**
- * Semi-realistic simcade drift yaw controller (Nm).
- * - Lets Pacejka tyre physics & weight transfer drive natural turn-in and breakaway.
- * - Throttle depth genuinely modulates drift angle (~18 deg half-throttle -> ~42 deg full-throttle).
- * - Releasing throttle lets rear tyres hook back up naturally rather than sliding on rails.
- * - Responsive countersteer authority and gentle high-angle spin catch (when assist is ON).
+ * Authentic commit-on-demand drift yaw controller (Nm):
+ * - ZERO auto-dive on drift initiation or when releasing steering!
+ * - Releasing steering damps excess inward spin velocity so the car settles cleanly onto the arc you set.
+ * - Holding inward steering + throttle smoothly and proportionally deepens the curve ONLY while held.
+ * - Active countersteer provides weighted, progressive line-opening and transitions.
  */
 export function computeDriftSustainTorque(
   rawSteerInput: number,
@@ -513,98 +526,110 @@ export function computeDriftSustainTorque(
   const slipRad = Math.atan2(rightSpeedMps, Math.max(forwardSpeedMps, 3.0));
   const absSlip = Math.abs(slipRad);
   const driftSign = Math.sign(slipRad); // -1 = right drift, +1 = left drift
+  const absRaw = Math.abs(rawSteerInput);
 
-  const counterSteering =
-    Math.abs(rawSteerInput) > 0.08 &&
-    absSlip > 0.08 &&
-    Math.sign(rawSteerInput) === driftSign;
-  const steeringIntoDrift =
-    Math.abs(rawSteerInput) > 0.12 &&
-    absSlip > 0.1 &&
-    Math.sign(rawSteerInput) !== driftSign;
+  const counterSteering = absRaw > 0.08 && absSlip > 0.08 && Math.sign(rawSteerInput) === driftSign;
+  const steeringIntoDrift = absRaw > 0.08 && absSlip > 0.08 && Math.sign(rawSteerInput) !== driftSign;
 
   let torque = 0;
 
-  // 1. Handbrake initiation kick (requires real momentum + steering input)
-  if (handbrake && Math.abs(rawSteerInput) > 0.1 && forwardSpeedMps > 5.0) {
-    const hbSpeedScale = clamp((forwardSpeedMps - 5.0) / 14, 0.45, 1.0);
-    torque += -rawSteerInput * 2350 * hbSpeedScale;
+  // 1. Intentional handbrake initiation kick (requires momentum + steer)
+  if (handbrake && absRaw > 0.12 && forwardSpeedMps > 5.0) {
+    const hbSpeedScale = clamp((forwardSpeedMps - 5.0) / 14, 0.4, 1.0);
+    torque += -rawSteerInput * 1750 * hbSpeedScale;
   }
 
-  // 2. Active countersteer authority — sharp & tactile ON-THROTTLE and OFF-THROTTLE
+  // 2. Active countersteer: proportional angle trim based on press amount & duration!
+  // Gently trims drift angle on short/light presses and tapers smoothly as slip approaches 0 deg
+  // so countersteering NEVER whips the car into an unintended opposite-direction drift.
   if (counterSteering) {
-    const snapStrength = clamp(Math.abs(rawSteerInput), 0.15, 1.0);
-    const highSpeedAuthority = clamp(speed / 16.5, 0.95, 2.25);
-    const slipBonus = 1 + clamp(absSlip / 0.88, 0, 0.5);
+    const shapedMag = 0.3 * absRaw + 0.7 * absRaw * absRaw;
+    const speedAuthority = clamp(speed / 20, 0.75, 1.35);
+    const slipTaper = clamp((absSlip - 0.07) / 0.26, 0.16, 1.0);
+    const deepHelp = 1 + clamp((absSlip - 0.45) / 0.7, 0, 0.35);
 
-    torque += -rawSteerInput * (2750 + snapStrength * 2450) * highSpeedAuthority * slipBonus;
+    torque +=
+      -Math.sign(rawSteerInput) *
+      (650 + shapedMag * 1450) *
+      shapedMag *
+      speedAuthority *
+      slipTaper *
+      deepHelp;
 
+    // Gently brake any remaining inward spin velocity (proportional to press, never whips past zero)
     if (Math.sign(yawRateRadPerSec) === driftSign) {
-      torque += -yawRateRadPerSec * (1750 + highSpeedAuthority * 620);
+      torque += -yawRateRadPerSec * (420 + shapedMag * 520);
+    }
+  } else if (steeringIntoDrift) {
+    // 3. COMMIT-ON-DEMAND INWARD STEERING:
+    // Only rotates deeper into the curve proportionally while you actively hold inward steer!
+    const shapedMag = 0.35 * absRaw + 0.65 * absRaw * absRaw;
+    const speedFactor = clamp((speed - 4.5) / 15, 0.35, 1.15);
+    const overRotateFade = clamp(1 - Math.max(0, absSlip - 0.92) / 0.35, 0.15, 1.0);
+    torque += -Math.sign(rawSteerInput) * (620 + throttle * 1120) * shapedMag * speedFactor * overRotateFade;
+
+    // Gentle late guard way past 58 deg (1.01 rad) if assist is ON
+    if (assistEnabled && absSlip > 1.01) {
+      const excess = absSlip - 1.01;
+      torque += -driftSign * (excess * 5400 + excess * excess * 7000);
     }
   } else {
-    // 3. Natural power-oversteer kick when pushing hard throttle + steering (scaled by load)
-    if (throttle > 0.45 && Math.abs(rawSteerInput) > 0.22 && speed > 7.5 && absSlip < 0.42) {
-      const initFade = clamp(1 - absSlip / 0.44, 0.2, 1.0);
-      const powerExcess = clamp((throttle - 0.35) / 0.65, 0, 1);
-      torque += -rawSteerInput * powerExcess * 1180 * initFade;
+    // 4. Controlled power-oversteer entry ONLY under deliberate heavy steer + throttle from straight grip
+    if (throttle > 0.68 && absRaw > 0.5 && speed > 8.5 && absSlip <= 0.1) {
+      const powerExcess = clamp((throttle - 0.62) / 0.38, 0, 1);
+      const steerExcess = clamp((absRaw - 0.45) / 0.55, 0, 1);
+      torque += -Math.sign(rawSteerInput) * powerExcess * steerExcess * 480;
     }
 
-    // 4. Subtle front bite assistance at low slip (lets real front Pacejka tyres do the main work)
-    if (absSlip <= 0.1 && Math.abs(rawSteerInput) > 0.08 && speed > 9) {
-      const gripTurnFactor = clamp((speed - 9) / 24, 0.2, 1.0);
-      torque += -rawSteerInput * 540 * gripTurnFactor;
+    // 5. Hands-off mid-drift: ZERO auto-dive!
+    // If the car is still rotating inward after you released steering, actively damp that inward rotation
+    // so the car settles right at the angle you initiated instead of diving further into the curve!
+    const inwardYawVel = yawRateRadPerSec * driftSign; // > 0 means nose is still diving deeper
+    if (absSlip >= 0.12 && inwardYawVel > 0.05) {
+      const arrestGain = assistEnabled ? 1150 : 480;
+      torque += -driftSign * inwardYawVel * arrestGain;
+    } else if (absSlip >= 0.15 && absSlip < 0.48 && throttle > 0.5 && inwardYawVel <= 0.08) {
+      // Gentle steady-state throttle maintenance ONLY when car has stopped diving inward & angle is shallow
+      const powerPush = clamp((throttle - 0.45) / 0.55, 0, 1);
+      const shallowWindow = clamp((0.48 - absSlip) / 0.25, 0, 1);
+      const speedFactor = clamp((speed - 6.0) / 14, 0.35, 1.0);
+      torque += driftSign * powerPush * 420 * shallowWindow * speedFactor;
     }
 
-    // 5. Throttle-modulated drift balance (hands-off stays subtle; real angle comes from throttle + steering!)
-    if (absSlip >= 0.13 && throttle > 0.25) {
-      // Half-throttle holds ~20–24 deg; full-throttle + turn-in stretches out to ~38–44 deg!
-      const throttleAngle = 0.28 + clamp(throttle, 0, 1) * 0.28; // ~16 deg -> ~32 deg
-      const targetSlipRad = steeringIntoDrift
-        ? throttleAngle + 0.08 + Math.abs(rawSteerInput) * 0.14 // up to ~44 deg
-        : throttleAngle; // neutral steer depends directly on throttle!
-
-      const angleError = targetSlipRad - absSlip;
-      if (angleError > 0) {
-        const speedFactor = clamp((speed - 5.5) / 13, 0.35, 1.0);
-        // Lighter assist torque than before so chassis inertia and rear tyres drive the feel
-        const assistGain = steeringIntoDrift ? 2300 : 1750;
-        torque += driftSign * clamp(angleError, 0, 0.38) * throttle * assistGain * speedFactor;
-      } else if (assistEnabled && absSlip > 0.68) {
-        // Progressive high-angle spin catch past ~39 deg (firm enough to prevent frustrating spins,
-        // soft enough that you genuinely feel the rear pushing wide and want to countersteer!)
-        const excess = absSlip - 0.68;
-        const spinCatchScale = clamp(speed / 19, 0.9, 1.85);
-        torque +=
-          -driftSign *
-          (clamp(excess, 0, 0.55) * 9200 + excess * excess * 11500) *
-          spinCatchScale;
-      }
-    } else if (assistEnabled && absSlip > 0.36) {
-      // Off-throttle natural recovery: tyres bite back smoothly without artificial snap
-      const recoverScale = clamp(speed / 19, 0.75, 1.55);
-      torque += -driftSign * clamp(absSlip - 0.3, 0, 0.6) * 3400 * recoverScale;
+    // Late over-rotation catch past 56 deg (0.98 rad) if assist is ON
+    if (assistEnabled && absSlip > 0.98) {
+      const excess = absSlip - 0.98;
+      const spinCatchScale = clamp(speed / 19, 0.85, 1.55);
+      torque += -driftSign * (excess * 6200 + excess * excess * 8000) * spinCatchScale;
+    } else if (assistEnabled && throttle < 0.15 && absSlip > 0.32) {
+      // Off-throttle smooth natural recovery toward straight line
+      const recoverScale = clamp(speed / 20, 0.7, 1.3);
+      torque += -driftSign * clamp(absSlip - 0.26, 0, 0.55) * 1950 * recoverScale;
     }
   }
 
-  // Natural yaw inertia damping (slightly looser than before so transitions have authentic weight!)
-  const straightLineCalm = absSlip < 0.07 && Math.abs(rawSteerInput) < 0.08;
+  // Planted chassis yaw damping — firm enough to stop unintended dive or countersteer overshoot past 0 deg
+  const straightLineCalm = absSlip < 0.06 && absRaw < 0.08;
   const baseDamp = counterSteering
-    ? 240
-    : straightLineCalm
-      ? 720
-      : assistEnabled
-        ? 440
-        : 180;
+    ? 440
+    : steeringIntoDrift
+      ? 340
+      : straightLineCalm
+        ? 720
+        : assistEnabled
+          ? 520
+          : 220;
   torque += -yawRateRadPerSec * baseDamp;
 
   return clamp(torque, -13500, 13500);
 }
 
 /**
- * Progressive post-step anti-spin yaw rate governor (rad/s).
- * Gives full natural yaw freedom all the way up to ~38 deg, then smoothly tapers excessive
- * spin-in velocity past ~45.5 deg while keeping active countersteer 100% unrestricted.
+ * Progressive anti-spin yaw rate governor (rad/s).
+ * - When actively steering into a curve, leaves yaw 100% free up to 58 deg (1.01 rad).
+ * - When hands are released mid-drift (|rawSteer| < 0.08), softly caps runaway inward dive velocity
+ *   so the car holds the curve cleanly instead of diving deeper on its own.
+ * - NEVER restricts countersteer yaw velocity.
  */
 export function computeAntiSpinYawRate(
   currentYawRate: number,
@@ -618,11 +643,6 @@ export function computeAntiSpinYawRate(
   }
 
   const absSlip = Math.abs(slipAngleRad);
-  if (absSlip < 0.66) {
-    // Below ~38 deg: 100% natural, unassisted yaw physics & real chassis momentum
-    return currentYawRate;
-  }
-
   const driftSign = Math.sign(slipAngleRad); // -1 = right drift (spin yaw < 0), +1 = left drift (spin yaw > 0)
   const spinRate = currentYawRate * driftSign; // positive means spinning DEEPER into the drift
 
@@ -633,20 +653,35 @@ export function computeAntiSpinYawRate(
     return currentYawRate;
   }
 
-  // Smoothly taper max allowed spin-in yaw velocity from 1.35 rad/s at 38 deg down to 0 at 45.5 deg (0.795 rad)
-  if (absSlip < 0.795) {
-    const t = (absSlip - 0.66) / (0.795 - 0.66);
-    const maxSpinRate = 1.35 * (1 - t);
+  // Hands-off mid-drift anti-dive guard: if player let go of steering, cap excess inward spin velocity
+  // so the car holds the drift angle instead of diving uncontrollably deeper into the curve!
+  const handsOff = Math.abs(rawSteerInput) <= 0.08;
+  if (handsOff && absSlip > 0.24 && absSlip < 1.01) {
+    const maxHandsOffDive = clamp(0.45 - (absSlip - 0.24) * 0.45, 0.12, 0.45);
+    if (spinRate > maxHandsOffDive) {
+      return driftSign * maxHandsOffDive;
+    }
+    return currentYawRate;
+  }
+
+  if (absSlip < 1.01) {
+    // Below ~58 deg while steering: 100% free, natural drift rotation!
+    return currentYawRate;
+  }
+
+  // Smoothly taper runaway spin-in velocity between 58 deg (1.01 rad) and 70 deg (1.22 rad)
+  if (absSlip < 1.22) {
+    const t = (absSlip - 1.01) / (1.22 - 1.01);
+    const maxSpinRate = 1.55 * (1 - t);
     if (spinRate > maxSpinRate) {
       return driftSign * maxSpinRate;
     }
     return currentYawRate;
   }
 
-  // Past 45.5 deg: softly catch over-rotation without snapping like an arcade wall
-  const excess = Math.min(0.45, absSlip - 0.795);
-  const gentlePullBack = -driftSign * (0.18 + excess * 1.15);
-  return gentlePullBack;
+  // Past 70 deg: mild safety pull-back if assist is ON
+  const excess = Math.min(0.45, absSlip - 1.22);
+  return -driftSign * (0.14 + excess * 0.85);
 }
 
 /**
@@ -672,14 +707,14 @@ export function computeCombinedTyreForces(
   let gripScale = surfaceGripScale * loadSensitivity;
 
   if (!isRear && isCounterSteering) {
-    gripScale *= 1.2;
+    gripScale *= 1.1;
   }
 
   if (isRear && handbrakeActive) {
     gripScale *= HERO_CAR_SPEC.handbrakeRearGripScale;
   }
   if (isRear && clutchKickBurst) {
-    gripScale *= 0.52;
+    gripScale *= 0.5;
   }
 
   const maxTractionN = normalLoadN * baseParams.D * gripScale;
@@ -687,23 +722,25 @@ export function computeCombinedTyreForces(
   const longForceN = clamp(requestedLongForceN, -maxLongTractionN, maxLongTractionN);
 
   const longRatio = clamp(Math.abs(requestedLongForceN) / Math.max(maxLongTractionN, 1), 0, 1.8);
-  const slideFactor = clamp((Math.abs(slipAngleRad) - 0.08) / 0.34, 0, 1);
+  const slideFactor = clamp((Math.abs(slipAngleRad) - 0.08) / 0.36, 0, 1);
+
+  // Smooth, progressive rear power-slip so rear tyres hold cornering line instead of dropping to ice
   const rearPowerSlipScale = isRear
     ? isCounterSteering
-      ? clamp(1 - clamp(throttle, 0, 1) * 0.22, 0.66, 1.0)
-      : clamp(1 - clamp(throttle, 0, 1) * (0.26 + slideFactor * 0.42), 0.32, 1.0)
+      ? clamp(1 - clamp(throttle, 0, 1) * 0.18, 0.68, 1.0)
+      : clamp(1 - clamp(throttle, 0, 1) * (0.2 + slideFactor * 0.3), 0.46, 1.0)
     : 1.0;
 
   const lateralAvailability = isRear
     ? clamp(
-        Math.sqrt(Math.max(0.18, 1 - Math.min(longRatio, 0.92) * Math.min(longRatio, 0.92))) *
+        Math.sqrt(Math.max(0.28, 1 - Math.min(longRatio, 0.85) * Math.min(longRatio, 0.85))) *
           rearPowerSlipScale,
-        isCounterSteering ? 0.5 : 0.22,
+        isCounterSteering ? 0.52 : 0.38,
         1.0
       )
     : clamp(
-        Math.sqrt(Math.max(0.5, 1 - Math.min(longRatio, 0.82) * Math.min(longRatio, 0.82))),
-        0.72,
+        Math.sqrt(Math.max(0.55, 1 - Math.min(longRatio, 0.8) * Math.min(longRatio, 0.8))),
+        0.74,
         1.0
       );
 

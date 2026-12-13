@@ -131,7 +131,17 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
     })
   );
 
-  const headlightMaterial = track(
+  const headlightLeftMaterial = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xeaf4ff,
+      emissive: 0xdceeff,
+      emissiveIntensity: 2.6,
+      roughness: 0.12,
+      metalness: 0.1,
+    })
+  );
+
+  const headlightRightMaterial = track(
     new THREE.MeshStandardMaterial({
       color: 0xeaf4ff,
       emissive: 0xdceeff,
@@ -234,6 +244,10 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
   // Center extrusion along Z, then rotate so profile X maps to car Z (-Z front, +Z rear)
   lowerGeo.translate(0, 0, -0.83);
   lowerGeo.rotateY(-Math.PI / 2);
+
+  // Snapshot pristine vertex positions for real-time localized collision denting & factory repair
+  const lowerPosAttr = lowerGeo.attributes.position as THREE.BufferAttribute;
+  const lowerBasePositions = new Float32Array(lowerPosAttr.array);
 
   const lowerBodyMesh = new THREE.Mesh(lowerGeo, paintMaterial);
   lowerBodyMesh.castShadow = true;
@@ -402,28 +416,36 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
   chassisTiltGroup.add(glassCanopy);
 
   // --- 6. Carbon Aero Kit: Front Splitter, Side Skirts, Rear Diffuser & GT Wing ---
+  const frontSplitterGroup = new THREE.Group();
+  chassisTiltGroup.add(frontSplitterGroup);
+
   const splitterGeo = track(new THREE.BoxGeometry(1.94, 0.05, 0.46));
   const splitter = new THREE.Mesh(splitterGeo, carbonMaterial);
   splitter.position.set(0, 0.04, -2.08);
   splitter.castShadow = true;
-  chassisTiltGroup.add(splitter);
+  frontSplitterGroup.add(splitter);
 
   // Signal Vermilion splitter lip accent & side skirt blades
   const lipStripeGeo = track(new THREE.BoxGeometry(1.95, 0.022, 0.04));
   const lipStripe = new THREE.Mesh(lipStripeGeo, accentPaintMaterial);
   lipStripe.position.set(0, 0.055, -2.31);
-  chassisTiltGroup.add(lipStripe);
+  frontSplitterGroup.add(lipStripe);
 
   const skirtGeo = track(new THREE.BoxGeometry(0.14, 0.06, 2.02));
   const skirtStripeGeo = track(new THREE.BoxGeometry(0.025, 0.025, 2.02));
+  const skirtLeftGroup = new THREE.Group();
+  const skirtRightGroup = new THREE.Group();
+  chassisTiltGroup.add(skirtLeftGroup, skirtRightGroup);
+
   for (const side of [-1, 1]) {
+    const targetGroup = side < 0 ? skirtLeftGroup : skirtRightGroup;
     const skirt = new THREE.Mesh(skirtGeo, carbonMaterial);
     skirt.position.set(side * 0.9, 0.04, 0);
-    chassisTiltGroup.add(skirt);
+    targetGroup.add(skirt);
 
     const stripe = new THREE.Mesh(skirtStripeGeo, accentPaintMaterial);
     stripe.position.set(side * 0.97, 0.055, 0);
-    chassisTiltGroup.add(stripe);
+    targetGroup.add(stripe);
   }
 
   // Hood vents & livery center pinstripe sloped flush with the downward hood contour
@@ -461,36 +483,43 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
     chassisTiltGroup.add(exhaust);
   }
 
-  // Swan-Neck GT Rear Wing
+  // Swan-Neck GT Rear Wing (grouped so heavy rear impacts visibly bend or shear it off!)
+  const wingGroup = new THREE.Group();
+  wingGroup.position.set(0, 0.62, 1.98);
+  chassisTiltGroup.add(wingGroup);
+
   const wingBladeGeo = track(new THREE.BoxGeometry(1.88, 0.045, 0.28));
   const wingBlade = new THREE.Mesh(wingBladeGeo, carbonMaterial);
-  wingBlade.position.set(0, 0.94, 2.06);
+  wingBlade.position.set(0, 0.32, 0.08);
   wingBlade.rotation.x = 0.12;
   wingBlade.castShadow = true;
-  chassisTiltGroup.add(wingBlade);
+  wingGroup.add(wingBlade);
 
   const wingEndplateGeo = track(new THREE.BoxGeometry(0.03, 0.22, 0.36));
   const wingPylonGeo = track(new THREE.BoxGeometry(0.04, 0.38, 0.16));
   for (const side of [-1, 1]) {
     const endplate = new THREE.Mesh(wingEndplateGeo, accentPaintMaterial);
-    endplate.position.set(side * 0.94, 0.92, 2.07);
+    endplate.position.set(side * 0.94, 0.3, 0.09);
     endplate.castShadow = true;
-    chassisTiltGroup.add(endplate);
+    wingGroup.add(endplate);
 
     const pylon = new THREE.Mesh(wingPylonGeo, carbonMaterial);
-    pylon.position.set(side * 0.48, 0.74, 1.98);
+    pylon.position.set(side * 0.48, 0.12, 0);
     pylon.rotation.x = -0.18;
-    chassisTiltGroup.add(pylon);
+    wingGroup.add(pylon);
   }
 
-  // Side Mirrors
+  // Side Mirrors (individually detachable on hard side wall slaps)
   const mirrorHousingGeo = track(new THREE.BoxGeometry(0.18, 0.09, 0.12));
-  for (const side of [-1, 1]) {
-    const mirror = new THREE.Mesh(mirrorHousingGeo, accentPaintMaterial);
-    mirror.position.set(side * 0.88, 0.64, -0.58);
-    mirror.rotation.y = side * -0.18;
-    chassisTiltGroup.add(mirror);
-  }
+  const mirrorLeft = new THREE.Mesh(mirrorHousingGeo, accentPaintMaterial);
+  mirrorLeft.position.set(-0.88, 0.64, -0.58);
+  mirrorLeft.rotation.y = 0.18;
+  chassisTiltGroup.add(mirrorLeft);
+
+  const mirrorRight = new THREE.Mesh(mirrorHousingGeo, accentPaintMaterial);
+  mirrorRight.position.set(0.88, 0.64, -0.58);
+  mirrorRight.rotation.y = -0.18;
+  chassisTiltGroup.add(mirrorRight);
 
   // --- 7. Front Grille, LED Headlight Blades & Full-Width Signal Vermilion Tail Bar ---
   const grilleGeo = track(new THREE.BoxGeometry(1.18, 0.22, 0.06));
@@ -499,13 +528,17 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
   chassisTiltGroup.add(grille);
 
   const headlightGeo = track(new THREE.BoxGeometry(0.42, 0.055, 0.1));
-  for (const side of [-1, 1]) {
-    const hl = new THREE.Mesh(headlightGeo, headlightMaterial);
-    hl.position.set(side * 0.64, 0.34, -2.14);
-    hl.rotation.y = side * -0.22;
-    hl.rotation.z = side * -0.06;
-    chassisTiltGroup.add(hl);
-  }
+  const hlLeft = new THREE.Mesh(headlightGeo, headlightLeftMaterial);
+  hlLeft.position.set(-0.64, 0.34, -2.14);
+  hlLeft.rotation.y = 0.22;
+  hlLeft.rotation.z = 0.06;
+  chassisTiltGroup.add(hlLeft);
+
+  const hlRight = new THREE.Mesh(headlightGeo, headlightRightMaterial);
+  hlRight.position.set(0.64, 0.34, -2.14);
+  hlRight.rotation.y = -0.22;
+  hlRight.rotation.z = -0.06;
+  chassisTiltGroup.add(hlRight);
 
   // Smoked rear light housing + full-width Signal Vermilion brake bar
   const rearHousingGeo = track(new THREE.BoxGeometry(1.66, 0.14, 0.06));
@@ -627,14 +660,113 @@ export function buildHeroDriftCar(spec: CarPhysicsSpec, isSoftwareGl: boolean): 
   let pitchVel = 0;
   let visualRoll = 0;
   let rollVel = 0;
+  let lastDamageImpactCount = -1;
+  let flickerClock = 0;
   const baseBodyY = chassisTiltGroup.position.y;
+
+  const applyChassisMeshDeformation = (dmg: VehicleTelemetry['damage']) => {
+    const arr = lowerPosAttr.array as Float32Array;
+    const count = lowerPosAttr.count;
+    for (let i = 0; i < count; i++) {
+      const idx = i * 3;
+      let x = lowerBasePositions[idx];
+      let y = lowerBasePositions[idx + 1];
+      let z = lowerBasePositions[idx + 2];
+
+      // Deterministic ripple grain so crumples look like real bent sheet metal instead of uniform scaling
+      const grain = Math.sin(x * 11.3 + z * 7.7) * 0.5 + 0.5;
+
+      // Front crumple zone (z < -1.18)
+      if (dmg.front > 0.02 && z < -1.18) {
+        const w = THREE.MathUtils.clamp((-1.18 - z) / 1.05, 0, 1) * dmg.front;
+        z += w * (0.26 + grain * 0.08);
+        y += w * (y > 0.32 ? 0.095 * grain : -0.035);
+        x *= 1 - w * 0.08;
+      }
+
+      // Rear crumple zone (z > 1.18)
+      if (dmg.rear > 0.02 && z > 1.18) {
+        const w = THREE.MathUtils.clamp((z - 1.18) / 1.0, 0, 1) * dmg.rear;
+        z -= w * (0.24 + grain * 0.07);
+        y += w * (y > 0.34 ? 0.075 * grain : -0.025);
+        x *= 1 - w * 0.07;
+      }
+
+      // Left door/fender dent (x < -0.52)
+      if (dmg.left > 0.02 && x < -0.52) {
+        const w = THREE.MathUtils.clamp((-0.52 - x) / 0.42, 0, 1) * dmg.left;
+        x += w * (0.14 + grain * 0.06);
+        y += w * (grain - 0.5) * 0.04;
+      }
+
+      // Right door/fender dent (x > 0.52)
+      if (dmg.right > 0.02 && x > 0.52) {
+        const w = THREE.MathUtils.clamp((x - 0.52) / 0.42, 0, 1) * dmg.right;
+        x -= w * (0.14 + grain * 0.06);
+        y += w * (grain - 0.5) * 0.04;
+      }
+
+      arr[idx] = x;
+      arr[idx + 1] = y;
+      arr[idx + 2] = z;
+    }
+    lowerPosAttr.needsUpdate = true;
+    lowerGeo.computeVertexNormals();
+
+    // Scuff paint gloss slightly as car accumulates battle scars
+    paintMaterial.roughness = 0.24 + dmg.overall * 0.2;
+    paintMaterial.clearcoat = Math.max(0.35, 1.0 - dmg.overall * 0.6);
+
+    // Bend or detach aero parts & mirrors
+    frontSplitterGroup.visible = !dmg.splitterDetached;
+    frontSplitterGroup.position.set(0, -dmg.front * 0.045, dmg.front * 0.16);
+    frontSplitterGroup.rotation.set(dmg.front * 0.14, 0, (dmg.left - dmg.right) * 0.09);
+
+    hoodVent.position.set(0, 0.505 + dmg.front * 0.075, -1.26 + dmg.front * 0.08);
+    hoodVent.rotation.set(-0.075 + dmg.front * 0.22, 0, (dmg.right - dmg.left) * 0.08);
+
+    wingGroup.visible = !dmg.wingDetached;
+    wingGroup.rotation.set(-dmg.rear * 0.22, (dmg.right - dmg.left) * 0.12, dmg.rear * 0.19);
+    wingGroup.position.set(0, 0.62 - dmg.rear * 0.04, 1.98 - dmg.rear * 0.1);
+
+    skirtLeftGroup.position.set(dmg.left * 0.075, -dmg.left * 0.015, 0);
+    skirtLeftGroup.rotation.z = dmg.left * 0.14;
+    skirtRightGroup.position.set(-dmg.right * 0.075, -dmg.right * 0.015, 0);
+    skirtRightGroup.rotation.z = -dmg.right * 0.14;
+
+    mirrorLeft.visible = !dmg.mirrorLeftDetached;
+    mirrorRight.visible = !dmg.mirrorRightDetached;
+  };
 
   const updateVisuals = (telemetry: VehicleTelemetry, dt: number) => {
     const safeDt = Math.min(dt, 0.05);
+    flickerClock += safeDt;
 
-    // Dynamic brake light & reverse light response
+    const dmg = telemetry.damage;
+    if (dmg && dmg.impactCount !== lastDamageImpactCount) {
+      lastDamageImpactCount = dmg.impactCount;
+      applyChassisMeshDeformation(dmg);
+    }
+
+    // Dynamic headlight & brake light response (with electrical flicker / blackout when damaged!)
+    const flickerPulse = Math.sin(flickerClock * 42) > 0.35 ? 1 : 0.08;
+    if (dmg) {
+      headlightLeftMaterial.emissiveIntensity = dmg.headlightLeftBroken
+        ? 0.0
+        : dmg.front > 0.24
+          ? 2.6 * flickerPulse
+          : 2.6;
+      headlightRightMaterial.emissiveIntensity = dmg.headlightRightBroken
+        ? 0.0
+        : dmg.front > 0.28
+          ? 2.6 * (Math.sin(flickerClock * 35 + 1.4) > 0.2 ? 1 : 0.12)
+          : 2.6;
+    }
+
     const braking = telemetry.brake > 0.08 || telemetry.handbrake;
-    brakeLightMaterial.emissiveIntensity = braking ? 5.2 : 1.4;
+    const baseBrakeGlow = braking ? 5.2 : 1.4;
+    brakeLightMaterial.emissiveIntensity =
+      dmg && dmg.taillightDamaged ? baseBrakeGlow * (0.25 + 0.75 * flickerPulse) : baseBrakeGlow;
     reverseLightMaterial.emissiveIntensity = telemetry.gear === -1 ? 3.5 : 0.0;
 
     // Crisp motorsport squat under acceleration & dive under braking (tight coilover range)

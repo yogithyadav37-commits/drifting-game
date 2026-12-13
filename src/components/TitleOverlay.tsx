@@ -95,7 +95,7 @@ export function TitleOverlay({ settings, onStart, onUpdateSettings }: TitleOverl
             KURODA RS-7 · DRIFT PRO SPEC
           </p>
           <p className="font-mono text-xs text-[#7E8796] tabular-nums">
-            1,280 KG · 425 NM RWD · 6-SPEED · ARENA + 1.35 KM CIRCUIT
+            1,280 KG · 455 NM RWD · 6-SPEED · ARENA + 1.35 KM CIRCUIT
           </p>
         </div>
 

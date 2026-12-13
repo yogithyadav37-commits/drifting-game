@@ -95,6 +95,41 @@ export interface DriftScoreState {
   activeZoneTag: 'none' | 'clipping' | 'underpass' | 'airtime';
 }
 
+export interface CarDamageState {
+  front: number; // 0..1
+  rear: number; // 0..1
+  left: number; // 0..1
+  right: number; // 0..1
+  overall: number; // 0..1
+  engineHealth: number; // 1..0
+  alignmentPull: number; // -1..+1 subtle steering pull from side impact
+  headlightLeftBroken: boolean;
+  headlightRightBroken: boolean;
+  taillightDamaged: boolean;
+  wingDetached: boolean;
+  splitterDetached: boolean;
+  mirrorLeftDetached: boolean;
+  mirrorRightDetached: boolean;
+  impactCount: number;
+  lastHitLocalX: number;
+  lastHitLocalZ: number;
+  lastHitWorldX: number;
+  lastHitWorldY: number;
+  lastHitWorldZ: number;
+  lastHitStrength: number;
+}
+
+export type DestructiblePropKind = 'cone' | 'barrel' | 'tyre_stack' | 'bollard';
+
+export interface DestructiblePropSpec {
+  id: number;
+  kind: DestructiblePropKind;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+}
+
 export interface VehicleTelemetry {
   speedKmh: number;
   speedMps: number;
@@ -130,6 +165,8 @@ export interface VehicleTelemetry {
   currentLapSec: number;
   bestLapSec: number | null;
   drift: DriftScoreState;
+  damage: CarDamageState;
+  propsSmashed: number;
   wheels: WheelTelemetry[];
 }
 

@@ -147,14 +147,14 @@ export class InputHub {
     const right = this.isAnyHeld(this.bindings.steerRight) ? 1 : 0;
     const rawKeySteer = right - left;
 
-    // Smooth progressive entry + ultra-fast cross-center snap for decisive high-speed countersteer
-    const entryRate = 8.5 * steerSensitivity;
-    const centerReturnRate = 14.0;
+    // Progressive keyboard steering ramp: short taps trim angle gently, longer holds commit proportionally
+    const entryRate = 3.8 * steerSensitivity;
+    const centerReturnRate = 11.5;
     if (rawKeySteer !== 0) {
       const target = rawKeySteer;
       if (Math.sign(target) !== Math.sign(this.smoothedSteer) && Math.abs(this.smoothedSteer) > 0.02) {
-        // Immediate reversal when counter-steering or flicking into opposite turn
-        const reverseRate = 30.0 * steerSensitivity;
+        // Controlled cross-center ramp so tapping countersteer never snaps straight to 100% lock
+        const reverseRate = 7.5 * steerSensitivity;
         this.smoothedSteer += Math.sign(target) * Math.min(Math.abs(target - this.smoothedSteer), reverseRate * dt);
       } else {
         this.smoothedSteer += Math.sign(target - this.smoothedSteer) * Math.min(Math.abs(target - this.smoothedSteer), entryRate * dt);

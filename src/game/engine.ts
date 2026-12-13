@@ -35,6 +35,11 @@ const _currentLookAt = new THREE.Vector3();
 const _velDir = new THREE.Vector3();
 const _smokeDummy = new THREE.Object3D();
 const _skidDummy = new THREE.Object3D();
+const _fxDummy = new THREE.Object3D();
+const _fxColor = new THREE.Color();
+const _sparkUp = new THREE.Vector3(0, 1, 0);
+const _sparkDir = new THREE.Vector3();
+const _sparkQuat = new THREE.Quaternion();
 
 interface SmokeParticle {
   active: boolean;
@@ -47,6 +52,39 @@ interface SmokeParticle {
   age: number;
   maxAge: number;
   baseScale: number;
+}
+
+interface SparkParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  maxAge: number;
+}
+
+interface DebrisParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  vrx: number;
+  vry: number;
+  vrz: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  age: number;
+  maxAge: number;
 }
 
 export interface ApexDriftEngineCallbacks {
@@ -72,11 +110,25 @@ export class ApexDriftEngine {
   private inputHub!: InputHub;
   private audio = new ProceduralDriftAudio();
 
-  // Pooled tyre smoke ring buffer (zero GC)
+  // Pooled tyre & engine-bay smoke ring buffer (zero GC)
   private smokePool: SmokeParticle[] = [];
   private smokeMesh!: THREE.InstancedMesh;
   private smokeCursor = 0;
   private smokeEmitAccum = 0;
+  private engineSmokeAccum = 0;
+
+  // Pooled metallic impact sparks, tumbling carbon/prop debris & persistent map impact scuffs
+  private sparkPool: SparkParticle[] = [];
+  private sparkMesh!: THREE.InstancedMesh;
+  private sparkCursor = 0;
+
+  private debrisPool: DebrisParticle[] = [];
+  private debrisMesh!: THREE.InstancedMesh;
+  private debrisCursor = 0;
+
+  private scuffMesh!: THREE.InstancedMesh;
+  private readonly scuffCapacity = 60;
+  private scuffCursor = 0;
 
   // Persistent dual-wheel rubber skid marks ring buffer (zero GC)
   private skidMesh!: THREE.InstancedMesh;
@@ -210,19 +262,20 @@ export class ApexDriftEngine {
     }
     this.scene.add(this.skidMesh);
 
-    // Pooled tyre smoke instanced mesh
+    // Pooled tyre & damaged engine smoke instanced mesh
     const smokeCount = 84;
     const smokeGeo = new THREE.SphereGeometry(0.32, 12, 10);
     const smokeMat = new THREE.MeshStandardMaterial({
-      color: 0xdce2ec,
+      color: 0xffffff,
       roughness: 0.98,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.26,
       depthWrite: false,
     });
     this.smokeMesh = new THREE.InstancedMesh(smokeGeo, smokeMat, smokeCount);
     this.smokeMesh.frustumCulled = false;
+    _fxColor.setHex(0xdce2ec);
     for (let i = 0; i < smokeCount; i++) {
       this.smokePool.push({
         active: false,
@@ -240,12 +293,111 @@ export class ApexDriftEngine {
       _smokeDummy.scale.setScalar(0.001);
       _smokeDummy.updateMatrix();
       this.smokeMesh.setMatrixAt(i, _smokeDummy.matrix);
+      this.smokeMesh.setColorAt(i, _fxColor);
     }
     this.scene.add(this.smokeMesh);
 
-    // Initialize Rapier Physics World & Vehicle
+    // Pooled metallic collision sparks (64 glowing streaks)
+    const sparkCount = 64;
+    const sparkGeo = new THREE.BoxGeometry(0.045, 0.36, 0.045);
+    const sparkMat = new THREE.MeshBasicMaterial({
+      color: 0xffbe55,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, sparkCount);
+    this.sparkMesh.frustumCulled = false;
+    for (let i = 0; i < sparkCount; i++) {
+      this.sparkPool.push({
+        active: false,
+        x: 0,
+        y: -50,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        age: 0,
+        maxAge: 0.35,
+      });
+      _fxDummy.position.set(0, -50, 0);
+      _fxDummy.scale.setScalar(0.001);
+      _fxDummy.updateMatrix();
+      this.sparkMesh.setMatrixAt(i, _fxDummy.matrix);
+    }
+    this.scene.add(this.sparkMesh);
+
+    // Pooled tumbling carbon/vermilion/prop debris shards (36 chunks)
+    const debrisCount = 36;
+    const debrisGeo = new THREE.BoxGeometry(0.24, 0.055, 0.18);
+    const debrisMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.45,
+      metalness: 0.25,
+    });
+    this.debrisMesh = new THREE.InstancedMesh(debrisGeo, debrisMat, debrisCount);
+    this.debrisMesh.frustumCulled = false;
+    _fxColor.setHex(0x1b2028);
+    for (let i = 0; i < debrisCount; i++) {
+      this.debrisPool.push({
+        active: false,
+        x: 0,
+        y: -50,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        vrx: 0,
+        vry: 0,
+        vrz: 0,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+        age: 0,
+        maxAge: 1.8,
+      });
+      _fxDummy.position.set(0, -50, 0);
+      _fxDummy.scale.setScalar(0.001);
+      _fxDummy.updateMatrix();
+      this.debrisMesh.setMatrixAt(i, _fxDummy.matrix);
+      this.debrisMesh.setColorAt(i, _fxColor);
+    }
+    this.scene.add(this.debrisMesh);
+
+    // Persistent map crash/scrape scuff marks (60 decals)
+    const scuffGeo = new THREE.PlaneGeometry(1.5, 0.68);
+    scuffGeo.rotateX(-Math.PI / 2);
+    const scuffMat = new THREE.MeshBasicMaterial({
+      color: 0x0a0c10,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    this.scuffMesh = new THREE.InstancedMesh(scuffGeo, scuffMat, this.scuffCapacity);
+    this.scuffMesh.frustumCulled = false;
+    for (let i = 0; i < this.scuffCapacity; i++) {
+      _fxDummy.position.set(0, -50, 0);
+      _fxDummy.scale.setScalar(0.001);
+      _fxDummy.updateMatrix();
+      this.scuffMesh.setMatrixAt(i, _fxDummy.matrix);
+    }
+    this.scene.add(this.scuffMesh);
+
+    // Initialize Rapier Physics World, Vehicle & 66 Destructible Map Props
     this.vehicleWorld = new RapierVehicleWorld(this.arena.mapData, HERO_CAR_SPEC);
-    await this.vehicleWorld.init(this.arena.walls, this.arena.ramps, this.arena.overheadBoxes);
+    await this.vehicleWorld.init(
+      this.arena.walls,
+      this.arena.ramps,
+      this.arena.overheadBoxes,
+      this.arena.destructibleProps
+    );
 
     // Abort cleanly if React unmounted the engine while Rapier WASM was still loading
     if (this.disposed) {
@@ -384,11 +536,22 @@ export class ApexDriftEngine {
     this.callbacks.onTelemetry(this.vehicleWorld.telemetry);
   }
 
+  public repairCar(): void {
+    if (this.disposed || !this.initialized) return;
+    this.vehicleWorld.repairCar();
+    this.syncCarTransform(0.016);
+    this.renderer.render(this.scene, this.camera);
+    this.callbacks.onTelemetry(this.vehicleWorld.telemetry);
+  }
+
   public restartSession(): void {
     if (this.disposed || !this.initialized) return;
     this.vehicleWorld.resetCar(false);
+    this.vehicleWorld.resetMapProps(this.arena.syncDestructibleProp);
+    this.arena.flushDestructibleProps();
     this.clearSmoke();
     this.clearSkidMarks();
+    this.clearDamageFx(true);
     this.hitstopTimer = 0;
     this.cameraTrauma = 0;
     this.screenState = 'playing';
@@ -405,8 +568,11 @@ export class ApexDriftEngine {
   public returnToTitle(): void {
     if (this.disposed || !this.initialized) return;
     this.vehicleWorld.resetCar(false, 'arena');
+    this.vehicleWorld.resetMapProps(this.arena.syncDestructibleProp);
+    this.arena.flushDestructibleProps();
     this.clearSmoke();
     this.clearSkidMarks();
+    this.clearDamageFx(true);
     this.screenState = 'title';
     document.body.dataset.state = 'title';
     this.inputHub.setEnabled(false);
@@ -456,6 +622,199 @@ export class ApexDriftEngine {
       this.smokeMesh.setMatrixAt(i, _smokeDummy.matrix);
     }
     this.smokeMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private clearDamageFx(clearScuffs: boolean): void {
+    for (let i = 0; i < this.sparkPool.length; i++) {
+      this.sparkPool[i].active = false;
+      _fxDummy.position.set(0, -50, 0);
+      _fxDummy.scale.setScalar(0.001);
+      _fxDummy.updateMatrix();
+      this.sparkMesh.setMatrixAt(i, _fxDummy.matrix);
+    }
+    this.sparkMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < this.debrisPool.length; i++) {
+      this.debrisPool[i].active = false;
+      _fxDummy.position.set(0, -50, 0);
+      _fxDummy.scale.setScalar(0.001);
+      _fxDummy.updateMatrix();
+      this.debrisMesh.setMatrixAt(i, _fxDummy.matrix);
+    }
+    this.debrisMesh.instanceMatrix.needsUpdate = true;
+
+    if (clearScuffs) {
+      for (let i = 0; i < this.scuffCapacity; i++) {
+        _fxDummy.position.set(0, -50, 0);
+        _fxDummy.scale.setScalar(0.001);
+        _fxDummy.updateMatrix();
+        this.scuffMesh.setMatrixAt(i, _fxDummy.matrix);
+      }
+      this.scuffMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private emitCollisionSparks(x: number, y: number, z: number, strength: number): void {
+    const count = Math.round(12 + strength * 24);
+    for (let i = 0; i < count; i++) {
+      const p = this.sparkPool[this.sparkCursor];
+      this.sparkCursor = (this.sparkCursor + 1) % this.sparkPool.length;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 4.5 + Math.random() * (6.5 + strength * 9.5);
+      p.active = true;
+      p.x = x + (Math.random() - 0.5) * 0.35;
+      p.y = Math.max(0.2, y + (Math.random() - 0.5) * 0.28);
+      p.z = z + (Math.random() - 0.5) * 0.35;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = 2.6 + Math.random() * (4.5 + strength * 3.8);
+      p.vz = Math.sin(angle) * speed;
+      p.age = 0;
+      p.maxAge = 0.22 + Math.random() * 0.3;
+    }
+  }
+
+  private emitDebrisBurst(
+    x: number,
+    y: number,
+    z: number,
+    strength: number,
+    count: number,
+    primaryHex: number,
+    largePart = false
+  ): void {
+    for (let i = 0; i < count; i++) {
+      const idx = this.debrisCursor;
+      const p = this.debrisPool[idx];
+      this.debrisCursor = (this.debrisCursor + 1) % this.debrisPool.length;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 2.4 + Math.random() * (4.5 + strength * 6.0);
+      p.active = true;
+      p.x = x + (Math.random() - 0.5) * 0.45;
+      p.y = Math.max(0.25, y + (Math.random() - 0.5) * 0.3);
+      p.z = z + (Math.random() - 0.5) * 0.45;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = 2.2 + Math.random() * (3.8 + strength * 3.2);
+      p.vz = Math.sin(angle) * speed;
+      p.rx = Math.random() * Math.PI;
+      p.ry = Math.random() * Math.PI;
+      p.rz = Math.random() * Math.PI;
+      p.vrx = (Math.random() - 0.5) * 14;
+      p.vry = (Math.random() - 0.5) * 14;
+      p.vrz = (Math.random() - 0.5) * 14;
+      if (largePart && i === 0) {
+        p.sx = 3.2;
+        p.sy = 1.4;
+        p.sz = 2.2;
+      } else {
+        p.sx = 0.65 + Math.random() * 1.1;
+        p.sy = 0.6 + Math.random() * 0.9;
+        p.sz = 0.65 + Math.random() * 1.1;
+      }
+      p.age = 0;
+      p.maxAge = 1.35 + Math.random() * 0.95;
+
+      const shadeHex = i % 3 === 0 ? 0xff3b30 : i % 2 === 0 ? primaryHex : 0x161a22;
+      _fxColor.setHex(shadeHex);
+      this.debrisMesh.setColorAt(idx, _fxColor);
+    }
+    if (this.debrisMesh.instanceColor) {
+      this.debrisMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private stampMapImpactScuff(x: number, z: number, headingRad: number, strength: number): void {
+    const scale = 0.75 + strength * 0.95;
+    _fxDummy.position.set(x, 0.036, z);
+    _fxDummy.rotation.set(0, headingRad + (Math.random() - 0.5) * 0.4, 0);
+    _fxDummy.scale.set(scale, 1, scale * (0.9 + Math.random() * 0.45));
+    _fxDummy.updateMatrix();
+    this.scuffMesh.setMatrixAt(this.scuffCursor, _fxDummy.matrix);
+    this.scuffCursor = (this.scuffCursor + 1) % this.scuffCapacity;
+    this.scuffMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateDamageFx(dt: number): void {
+    let sparksChanged = false;
+    for (let i = 0; i < this.sparkPool.length; i++) {
+      const p = this.sparkPool[i];
+      if (!p.active) continue;
+      sparksChanged = true;
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        p.active = false;
+        _fxDummy.position.set(0, -50, 0);
+        _fxDummy.scale.setScalar(0.001);
+        _fxDummy.updateMatrix();
+        this.sparkMesh.setMatrixAt(i, _fxDummy.matrix);
+        continue;
+      }
+      p.vy -= 14.5 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      if (p.y < 0.05) {
+        p.y = 0.05;
+        p.vy = Math.abs(p.vy) * 0.45;
+        p.vx *= 0.78;
+        p.vz *= 0.78;
+      }
+
+      const life = 1 - p.age / p.maxAge;
+      const spd = Math.hypot(p.vx, p.vy, p.vz) || 1;
+      _sparkDir.set(p.vx / spd, p.vy / spd, p.vz / spd);
+      _sparkQuat.setFromUnitVectors(_sparkUp, _sparkDir);
+
+      _fxDummy.position.set(p.x, p.y, p.z);
+      _fxDummy.quaternion.copy(_sparkQuat);
+      _fxDummy.scale.set(life, Math.max(0.25, life * (0.65 + spd * 0.1)), life);
+      _fxDummy.updateMatrix();
+      this.sparkMesh.setMatrixAt(i, _fxDummy.matrix);
+    }
+    if (sparksChanged) {
+      this.sparkMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    let debrisChanged = false;
+    for (let i = 0; i < this.debrisPool.length; i++) {
+      const p = this.debrisPool[i];
+      if (!p.active) continue;
+      debrisChanged = true;
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        p.active = false;
+        _fxDummy.position.set(0, -50, 0);
+        _fxDummy.scale.setScalar(0.001);
+        _fxDummy.updateMatrix();
+        this.debrisMesh.setMatrixAt(i, _fxDummy.matrix);
+        continue;
+      }
+      p.vy -= 14.0 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.rx += p.vrx * dt;
+      p.ry += p.vry * dt;
+      p.rz += p.vrz * dt;
+      if (p.y < 0.05) {
+        p.y = 0.05;
+        p.vy = Math.abs(p.vy) * 0.32;
+        p.vx *= 0.68;
+        p.vz *= 0.68;
+        p.vrx *= 0.7;
+        p.vry *= 0.7;
+        p.vrz *= 0.7;
+      }
+
+      const fade = p.age > p.maxAge * 0.75 ? 1 - (p.age - p.maxAge * 0.75) / (p.maxAge * 0.25) : 1;
+      _fxDummy.position.set(p.x, p.y, p.z);
+      _fxDummy.rotation.set(p.rx, p.ry, p.rz);
+      _fxDummy.scale.set(p.sx * fade, p.sy * fade, p.sz * fade);
+      _fxDummy.updateMatrix();
+      this.debrisMesh.setMatrixAt(i, _fxDummy.matrix);
+    }
+    if (debrisChanged) {
+      this.debrisMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   private emitSkidMarks(): void {
@@ -522,13 +881,15 @@ export class ApexDriftEngine {
       (tel.handbrake && tel.speedKmh > 12 ? 0.85 : 0) +
       (tel.clutchKickActive ? 0.65 : 0);
 
+    let colorUpdated = false;
     if (slipIntensity > 0.14 && tel.speedKmh > 12) {
       this.smokeEmitAccum += dt * Math.min(48, 18 + slipIntensity * 28);
       while (this.smokeEmitAccum >= 1) {
         this.smokeEmitAccum -= 1;
         const rearWheel = tel.wheels[this.smokeCursor % 2 === 0 ? 2 : 3];
         if (!rearWheel.grounded) continue;
-        const p = this.smokePool[this.smokeCursor];
+        const idx = this.smokeCursor;
+        const p = this.smokePool[idx];
         this.smokeCursor = (this.smokeCursor + 1) % this.smokePool.length;
         p.active = true;
         p.x = rearWheel.worldX + (Math.random() - 0.5) * 0.22;
@@ -540,7 +901,40 @@ export class ApexDriftEngine {
         p.age = 0;
         p.maxAge = 0.55 + Math.random() * 0.4;
         p.baseScale = 0.35 + Math.min(0.65, slipIntensity * 0.45);
+        _fxColor.setHex(0xdce2ec);
+        this.smokeMesh.setColorAt(idx, _fxColor);
+        colorUpdated = true;
       }
+    }
+
+    // Dark engine-bay smoke wisps when front chassis/radiator is heavily crumpled
+    if (tel.damage.front > 0.45) {
+      const severity = Math.min(1, (tel.damage.front - 0.45) / 0.55);
+      this.engineSmokeAccum += dt * (4 + severity * 10);
+      if (this.engineSmokeAccum >= 1) {
+        this.engineSmokeAccum -= 1;
+        this.vehicleWorld.getChassisPose(_carPos, _carQuat);
+        _carForward.set(0, 0, -1).applyQuaternion(_carQuat).normalize();
+        const idx = this.smokeCursor;
+        const p = this.smokePool[idx];
+        this.smokeCursor = (this.smokeCursor + 1) % this.smokePool.length;
+        p.active = true;
+        p.x = _carPos.x + _carForward.x * 1.45 + (Math.random() - 0.5) * 0.35;
+        p.y = _carPos.y + 0.65;
+        p.z = _carPos.z + _carForward.z * 1.45 + (Math.random() - 0.5) * 0.35;
+        p.vx = tel.velX * 0.22 + (Math.random() - 0.5) * 0.7;
+        p.vy = 1.4 + Math.random() * 0.9;
+        p.vz = tel.velZ * 0.22 + (Math.random() - 0.5) * 0.7;
+        p.age = 0;
+        p.maxAge = 0.65 + Math.random() * 0.35;
+        p.baseScale = 0.26 + severity * 0.28;
+        _fxColor.setHex(0x282d36);
+        this.smokeMesh.setColorAt(idx, _fxColor);
+        colorUpdated = true;
+      }
+    }
+    if (colorUpdated && this.smokeMesh.instanceColor) {
+      this.smokeMesh.instanceColor.needsUpdate = true;
     }
 
     let anyUpdated = false;
@@ -773,21 +1167,58 @@ export class ApexDriftEngine {
           this.vehicleWorld.step(fixedStep, input, this.settings);
           this.physicsAccum -= fixedStep;
 
-          if (this.vehicleWorld.telemetry.wallImpactStrength > 0.35) {
-            this.cameraTrauma = Math.min(
-              1,
-              this.cameraTrauma + this.vehicleWorld.telemetry.wallImpactStrength * 0.9
+          const propEv = this.vehicleWorld.lastPropSmashEvent;
+          if (propEv) {
+            this.audio.triggerPropSmash(propEv.kind, propEv.speedRatio);
+            const propColor =
+              propEv.kind === 'tyre_stack'
+                ? 0x181a20
+                : propEv.kind === 'barrel'
+                  ? 0xe8ebf2
+                  : 0xff5a2a;
+            this.emitDebrisBurst(propEv.x, propEv.y, propEv.z, propEv.speedRatio * 0.65, 5, propColor, false);
+            this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.08 * propEv.speedRatio);
+          }
+
+          const impactStr = this.vehicleWorld.telemetry.wallImpactStrength;
+          if (impactStr >= 0.25) {
+            const dmg = this.vehicleWorld.telemetry.damage;
+            const dmgRes = this.vehicleWorld.lastDamageResult;
+            this.cameraTrauma = Math.min(1, this.cameraTrauma + impactStr * 0.92);
+            this.audio.triggerImpact(impactStr);
+            this.emitCollisionSparks(dmg.lastHitWorldX, dmg.lastHitWorldY, dmg.lastHitWorldZ, impactStr);
+            const detachedAero = Boolean(
+              dmgRes?.wingJustDetached || dmgRes?.splitterJustDetached
             );
-            this.audio.triggerImpact(this.vehicleWorld.telemetry.wallImpactStrength);
-            this.hitstopTimer = 0.045;
-            break;
+            this.emitDebrisBurst(
+              dmg.lastHitWorldX,
+              dmg.lastHitWorldY,
+              dmg.lastHitWorldZ,
+              impactStr,
+              Math.round(5 + impactStr * 9),
+              0xe8ecf3,
+              detachedAero
+            );
+            this.stampMapImpactScuff(
+              dmg.lastHitWorldX,
+              dmg.lastHitWorldZ,
+              this.vehicleWorld.telemetry.headingRad,
+              impactStr
+            );
+            if (impactStr > 0.35) {
+              this.hitstopTimer = 0.04;
+              break;
+            }
           }
         }
       }
 
+      this.vehicleWorld.syncActiveProps(this.arena.syncDestructibleProp);
+      this.arena.flushDestructibleProps();
       this.syncCarTransform(simBudget);
       this.emitSkidMarks();
       this.emitSmokeFromRearWheels(simBudget);
+      this.updateDamageFx(simBudget);
     }
 
     this.audio.update(this.vehicleWorld.telemetry, simBudget, this.screenState !== 'playing');
@@ -821,6 +1252,12 @@ export class ApexDriftEngine {
     (this.skidMesh?.material as THREE.Material | undefined)?.dispose();
     this.smokeMesh?.geometry.dispose();
     (this.smokeMesh?.material as THREE.Material | undefined)?.dispose();
+    this.sparkMesh?.geometry.dispose();
+    (this.sparkMesh?.material as THREE.Material | undefined)?.dispose();
+    this.debrisMesh?.geometry.dispose();
+    (this.debrisMesh?.material as THREE.Material | undefined)?.dispose();
+    this.scuffMesh?.geometry.dispose();
+    (this.scuffMesh?.material as THREE.Material | undefined)?.dispose();
     this.renderer?.dispose();
   }
 }

@@ -53,40 +53,61 @@ test('Handbrake, clutch kick, and full-throttle power-oversteer drop rear latera
   const clutchKickRear = computeCombinedTyreForces(3200, 0.25, 3500, true, false, true, 1.0, 0.8);
 
   assert.ok(
-    Math.abs(fullThrottleRear.lateralForceN) < Math.abs(coastRear.lateralForceN) * 0.55,
-    'full throttle mid-slide must reduce rear lateral grip for sustained power-oversteer'
+    Math.abs(fullThrottleRear.lateralForceN) < Math.abs(coastRear.lateralForceN) * 0.65,
+    'full throttle mid-slide must reduce rear lateral grip smoothly without dropping to ice'
   );
   assert.ok(
     Math.abs(handbrakeRear.lateralForceN) < Math.abs(coastRear.lateralForceN) * 0.35,
     'handbrake must sharply reduce rear lateral grip'
   );
   assert.ok(
-    Math.abs(clutchKickRear.lateralForceN) < Math.abs(coastRear.lateralForceN) * 0.5,
+    Math.abs(clutchKickRear.lateralForceN) < Math.abs(coastRear.lateralForceN) * 0.55,
     'clutch kick burst must reduce rear lateral grip to break traction'
   );
 });
 
-test('Sustained drift yaw equilibrium holds angle on throttle, catches spinout, and snaps on countersteer', () => {
+test('Sustained drift yaw arrests auto-dive on steer release, commits deeper only when steering in, and catches spinouts', () => {
   // Right drift: forwardSpeed = 18 m/s, rightSpeed = -6 m/s (slip ~ -18 deg, driftSign = -1)
-  // Holding throttle + neutral steer should apply NEGATIVE torque to sustain/deepen the right slide
+  // At steady state (yawRate = 0), throttle maintains gentle drift angle without slamming nose inward
   const sustainRight = computeDriftSustainTorque(0, 1.0, false, 18, -6, 0, true);
   assert.ok(
-    sustainRight < -300,
-    `expected negative sustain torque to hold right drift on throttle, got ${sustainRight}`
+    sustainRight < -100 && sustainRight > -600,
+    `expected gentle steady-state drift maintenance (-600..-100 Nm), got ${sustainRight}`
   );
 
-  // Excessive right angle (rightSpeed = -24 m/s -> ~53 deg) with assist ON should catch spinout (+ torque)
-  const catchSpin = computeDriftSustainTorque(0, 1.0, false, 14, -24, -0.5, true);
+  // If nose is still swinging deeper (yawRate = -0.7) after player RELEASES steering (steer = 0),
+  // torque MUST be positive (arresting the inward dive) instead of pulling the car deeper into the curve!
+  const arrestDiveOnRelease = computeDriftSustainTorque(0, 1.0, false, 18, -7.5, -0.7, true);
+  assert.ok(
+    arrestDiveOnRelease > 400,
+    `releasing steering mid-drift must arrest inward dive (> 400 Nm), got ${arrestDiveOnRelease}`
+  );
+
+  // Excessive right angle (forward = 10, right = -24 -> ~67 deg) with assist ON should catch spinout (+ torque)
+  const catchSpin = computeDriftSustainTorque(0, 1.0, false, 10, -24, -0.5, true);
   assert.ok(
     catchSpin > 300,
-    `expected positive anti-spin catch torque at extreme right angle, got ${catchSpin}`
+    `expected positive anti-spin catch torque at extreme right angle (> 60 deg), got ${catchSpin}`
   );
 
-  // Actively counter-steering LEFT (steer = -1.0) during right drift should snap nose LEFT (+ torque)
-  const counterSnap = computeDriftSustainTorque(-1.0, 0.9, false, 18, -8, -0.2, true);
+  // Holding steer INTO the curve (steer = +1.0) during right drift commits deeper proportionally (more than partial steer)
+  const partialCommit = computeDriftSustainTorque(0.4, 0.9, false, 16, -10.5, -0.1, true);
+  const fullCommit = computeDriftSustainTorque(1.0, 0.9, false, 16, -10.5, -0.1, true);
   assert.ok(
-    counterSnap > 1500,
-    `expected strong positive counter-lean snap torque when steering opposite, got ${counterSnap}`
+    fullCommit < -1000 && fullCommit < partialCommit * 2,
+    `holding full inward steer (${fullCommit}) must commit deeper than partial steer (${partialCommit})`
+  );
+
+  // Light countersteer tap (-0.3) trims drift angle gently; full hold (-1.0) applies stronger progressive trim
+  const lightCounter = computeDriftSustainTorque(-0.3, 0.9, false, 18, -8, -0.2, true);
+  const fullCounter = computeDriftSustainTorque(-1.0, 0.9, false, 18, -8, -0.2, true);
+  assert.ok(
+    lightCounter > 100 && lightCounter < 650,
+    `light countersteer tap must gently trim angle (100..650 Nm), got ${lightCounter}`
+  );
+  assert.ok(
+    fullCounter > lightCounter * 3 && fullCounter < 4000,
+    `full countersteer (${fullCounter}) must scale smoothly above light tap (${lightCounter}) without whipping`
   );
 });
 
@@ -146,22 +167,23 @@ test('Automatic gearbox upshifts cleanly under acceleration and downshifts when 
   assert.equal(dtState.gear, 1, 'expected automatic downshift back to 1st gear at low speed');
 });
 
-test('High-speed active countersteer exceeds deep slip angle, uses correct yaw sign, and works off-throttle', () => {
+test('Countersteer trims angle proportionally to press amount and tapers near 0 deg to prevent direction-flipping', () => {
   // 162 km/h (45 m/s) deep ~40 deg RIGHT drift: forward = 34.5 m/s, right = -29.0 m/s -> slip = -0.699 rad
   const slipRad = Math.atan2(-29.0, 34.5);
-  const steerAssistOn = computeAssistedSteerAngle(-1.0, 34.5, -29.0, -0.5, HERO_CAR_SPEC, true);
+  const lightSteer = computeAssistedSteerAngle(-0.3, 34.5, -29.0, -0.3, HERO_CAR_SPEC, true);
+  const fullSteer = computeAssistedSteerAngle(-1.0, 34.5, -29.0, -0.5, HERO_CAR_SPEC, true);
   const steerAssistOff = computeAssistedSteerAngle(-1.0, 34.5, -29.0, -0.5, HERO_CAR_SPEC, false);
 
   assert.ok(
-    steerAssistOn < slipRad - 0.15,
-    `high-speed assisted countersteer (${steerAssistOn.toFixed(3)}) must steer decisively past slip (${slipRad.toFixed(3)})`
+    fullSteer < lightSteer - 0.12 && fullSteer < slipRad - 0.1,
+    `full countersteer (${fullSteer.toFixed(3)}) must trim further than light tap (${lightSteer.toFixed(3)}) past slip (${slipRad.toFixed(3)})`
   );
   assert.ok(
     steerAssistOff < slipRad - 0.15,
     `high-speed manual countersteer (${steerAssistOff.toFixed(3)}) must unlock full drift angle past slip (${slipRad.toFixed(3)})`
   );
 
-  // Verify yaw-rate sign: faster right spin (more negative yawRate) must yield MORE negative countersteer target
+  // Verify yaw-rate sign: faster right spin (more negative yawRate) adds more negative caster/countersteer
   const mildSpinAssist = computeAssistedSteerAngle(0, 30, -14, -0.1, HERO_CAR_SPEC, true);
   const fastSpinAssist = computeAssistedSteerAngle(0, 30, -14, -1.2, HERO_CAR_SPEC, true);
   assert.ok(
@@ -169,38 +191,44 @@ test('High-speed active countersteer exceeds deep slip angle, uses correct yaw s
     `faster right spin must add more negative countersteer (${fastSpinAssist} < ${mildSpinAssist})`
   );
 
-  // Off-throttle high-speed countersteer (throttle = 0) must still apply strong restoring yaw torque
-  const offThrottleCounter = computeDriftSustainTorque(-1.0, 0, false, 34.5, -22.0, -0.6, true);
+  // Off-throttle high-speed countersteer applies weighted proportional torque (never violent whip!)
+  // and tapers smoothly as slip nears 0 deg so it never flips into an opposite-direction drift
+  const deepHighSpeedCounter = computeDriftSustainTorque(-1.0, 0, false, 34.5, -22.0, -0.6, true);
+  const shallowSlipCounter = computeDriftSustainTorque(-1.0, 0, false, 34.5, -4.5, -0.1, true);
   const lowSpeedCounter = computeDriftSustainTorque(-1.0, 0, false, 14.0, -7.0, -0.3, true);
   assert.ok(
-    offThrottleCounter > 6000,
-    `expected strong off-throttle high-speed countersteer torque (> 6000 Nm), got ${offThrottleCounter}`
+    deepHighSpeedCounter > 2000 && deepHighSpeedCounter < 5000,
+    `expected controlled proportional countersteer torque (2000..5000 Nm), got ${deepHighSpeedCounter}`
   );
   assert.ok(
-    offThrottleCounter > lowSpeedCounter,
-    `high-speed countersteer torque (${offThrottleCounter}) must scale stronger than low-speed (${lowSpeedCounter})`
+    deepHighSpeedCounter > lowSpeedCounter,
+    `high-speed countersteer (${deepHighSpeedCounter}) must scale cleanly above low-speed (${lowSpeedCounter})`
+  );
+  assert.ok(
+    shallowSlipCounter < deepHighSpeedCounter * 0.4,
+    `countersteer torque must taper near 0 deg slip (${shallowSlipCounter} < 40% of ${deepHighSpeedCounter}) to avoid flipping direction`
   );
 
-  // Rear lateral grip recovers and front bite increases when actively countersteering
+  // Rear lateral grip recovers smoothly when actively countersteering
   const rearDrifting = computeCombinedTyreForces(3200, 0.45, 3800, true, false, false, 1.0, 1.0, false);
   const rearCountering = computeCombinedTyreForces(3200, 0.45, 3800, true, false, false, 1.0, 1.0, true);
   assert.ok(
-    Math.abs(rearCountering.lateralForceN) > Math.abs(rearDrifting.lateralForceN) * 1.35,
-    'rear tyres should recover lateral bite during active countersteer to prevent uncontrollable skating'
+    Math.abs(rearCountering.lateralForceN) > Math.abs(rearDrifting.lateralForceN) * 1.2,
+    'rear tyres should recover lateral bite during active countersteer without feeling overly sticky'
   );
 });
 
-test('Anti-spin yaw rate governor prevents spinouts past 44 deg while keeping countersteer completely unrestricted', () => {
-  const mildSlip = computeAntiSpinYawRate(-0.9, -0.35, 1.0, 18, true);
-  assert.equal(mildSlip, -0.9, 'below 32 deg slip, normal yaw-in rate should remain unrestricted');
+test('Anti-spin yaw rate governor leaves drift angle free up to 58 deg and only intervenes near spinout', () => {
+  const deepDrift45 = computeAntiSpinYawRate(-1.1, -0.78, 1.0, 18, true);
+  assert.equal(deepDrift45, -1.1, 'at 45 deg slip, natural yaw-in rate must remain completely unrestricted');
 
-  const overLimit = computeAntiSpinYawRate(-1.2, -0.8, 1.0, 18, true);
+  const overLimit = computeAntiSpinYawRate(-1.2, -1.31, 1.0, 18, true);
   assert.ok(
     overLimit > 0,
-    `past 44 deg right drift, anti-spin governor must halt spin and pull nose gently back (> 0), got ${overLimit}`
+    `past 70 deg right drift, late anti-spin catch must pull nose gently back (> 0), got ${overLimit}`
   );
 
-  const activeCounterYaw = computeAntiSpinYawRate(1.8, -0.78, -1.0, 18, true);
+  const activeCounterYaw = computeAntiSpinYawRate(1.8, -1.15, -1.0, 18, true);
   assert.equal(activeCounterYaw, 1.8, 'countersteer yaw velocity must never be damped by anti-spin limiter');
 });
 
@@ -266,19 +294,31 @@ test('Realistic gear changes apply upshift torque cut with RPM drop, downshift r
   assert.ok(cruiseState.rpm < 5200, `top-gear cruise RPM should stay calm and deep (< 5200), got ${cruiseState.rpm}`);
 });
 
-test('Throttle depth modulates drift angle naturally and yaw remains unrestricted up to 36 deg', () => {
+test('Drift angle stays steady on steer release and deepens proportionally only when steering into the curve', () => {
   // At 24 deg right slip (forward 16, right -7.1 -> -0.42 rad):
-  // Full throttle should actively deepen the drift while half-throttle settles smoothly without autopilot push
-  const halfThrottle = computeDriftSustainTorque(0, 0.4, false, 16, -7.1, 0, true);
-  const fullThrottle = computeDriftSustainTorque(0, 1.0, false, 16, -7.1, 0, true);
+  // Hands-off front wheels must caster-align along the velocity vector (negative angle) so car holds its line
+  const handsOffSteer = computeAssistedSteerAngle(0, 16, -7.1, 0, HERO_CAR_SPEC, true);
+  const partialInwardSteer = computeAssistedSteerAngle(0.4, 16, -7.1, 0, HERO_CAR_SPEC, true);
+  const fullInwardSteer = computeAssistedSteerAngle(1.0, 16, -7.1, 0, HERO_CAR_SPEC, true);
   assert.ok(
-    fullThrottle < halfThrottle - 150,
-    `full throttle (${fullThrottle}) should drive deeper right drift than half throttle (${halfThrottle})`
+    handsOffSteer < -0.22,
+    `hands-off caster alignment must track velocity vector (< -0.22 rad) to prevent auto-dive, got ${handsOffSteer}`
+  );
+  assert.ok(
+    partialInwardSteer > handsOffSteer + 0.05 && fullInwardSteer > partialInwardSteer + 0.15,
+    `inward steering must commit proportionally (${handsOffSteer.toFixed(2)} < ${partialInwardSteer.toFixed(2)} < ${fullInwardSteer.toFixed(2)})`
   );
 
-  // At 35 deg slip (-0.61 rad), anti-spin governor should NOT artificially clamp natural yaw yet
-  const natural35 = computeAntiSpinYawRate(-1.05, -0.61, 1.0, 18, true);
-  assert.equal(natural35, -1.05, 'below 38 deg slip, natural yaw velocity should remain unrestricted');
+  // Hands-off anti-dive governor caps excess inward spin when player releases the wheel,
+  // while actively steering into the curve keeps full yaw freedom up to 58 deg!
+  const handsOffCapped = computeAntiSpinYawRate(-1.2, -0.45, 0, 18, true);
+  assert.ok(
+    Math.abs(handsOffCapped) < 0.5,
+    `releasing steering mid-drift must cap excess inward dive rate (< 0.5 rad/s), got ${handsOffCapped}`
+  );
+
+  const natural50SteeringIn = computeAntiSpinYawRate(-1.05, -0.87, 1.0, 18, true);
+  assert.equal(natural50SteeringIn, -1.05, 'when actively steering in below 58 deg slip, yaw remains unrestricted');
 });
 
 

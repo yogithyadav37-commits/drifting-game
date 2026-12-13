@@ -349,17 +349,93 @@ export class ProceduralDriftAudio {
   public triggerImpact(strength: number): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
+    const s = Math.max(0.2, Math.min(1, strength));
+
+    // 1. Heavy low-frequency chassis thud
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(105, now);
-    osc.frequency.exponentialRampToValueAtTime(32, now + 0.19);
-    g.gain.setValueAtTime(Math.min(0.42, 0.22 * strength), now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+    osc.frequency.setValueAtTime(112, now);
+    osc.frequency.exponentialRampToValueAtTime(30, now + 0.22);
+    g.gain.setValueAtTime(Math.min(0.46, 0.28 * s), now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(g);
     g.connect(this.masterGain);
     osc.start(now);
-    osc.stop(now + 0.22);
+    osc.stop(now + 0.25);
+
+    // 2. Metallic sheet-metal crunch & scrape burst
+    if (this.pinkNoiseBuffer) {
+      const crunch = this.ctx.createBufferSource();
+      crunch.buffer = this.pinkNoiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520 + s * 420, now);
+      bp.frequency.exponentialRampToValueAtTime(220, now + 0.22);
+      bp.Q.value = 1.6;
+      const cg = this.ctx.createGain();
+      cg.gain.setValueAtTime(0.32 * s, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      crunch.connect(bp);
+      bp.connect(cg);
+      cg.connect(this.masterGain);
+      crunch.start(now, Math.random() * 1.2, 0.26);
+
+      // 3. Carbon / headlight glass scatter on harder hits
+      if (s > 0.45) {
+        for (let i = 0; i < 3; i++) {
+          const t0 = now + 0.02 + i * 0.04;
+          const clatter = this.ctx.createBufferSource();
+          clatter.buffer = this.pinkNoiseBuffer;
+          const hf = this.ctx.createBiquadFilter();
+          hf.type = 'bandpass';
+          hf.frequency.setValueAtTime(1450 + i * 240, t0);
+          hf.Q.value = 2.4;
+          const hgain = this.ctx.createGain();
+          hgain.gain.setValueAtTime(0.075 * s * (1 - i * 0.22), t0);
+          hgain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.055);
+          clatter.connect(hf);
+          hf.connect(hgain);
+          hgain.connect(this.masterGain);
+          clatter.start(t0, Math.random() * 1.2, 0.065);
+        }
+      }
+    }
+  }
+
+  public triggerPropSmash(kind: 'cone' | 'barrel' | 'tyre_stack' | 'bollard', speedRatio: number): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const s = Math.max(0.25, Math.min(1, speedRatio));
+
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    const startHz = kind === 'cone' ? 210 : kind === 'tyre_stack' ? 125 : 175;
+    osc.frequency.setValueAtTime(startHz, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.11);
+    g.gain.setValueAtTime(0.14 * s, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.12);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.13);
+
+    if (this.pinkNoiseBuffer) {
+      const pop = this.ctx.createBufferSource();
+      pop.buffer = this.pinkNoiseBuffer;
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.setValueAtTime(kind === 'cone' ? 680 : 390, now);
+      f.Q.value = 1.4;
+      const pg = this.ctx.createGain();
+      pg.gain.setValueAtTime(0.12 * s, now);
+      pg.gain.exponentialRampToValueAtTime(0.0008, now + 0.09);
+      pop.connect(f);
+      f.connect(pg);
+      pg.connect(this.masterGain);
+      pop.start(now, Math.random() * 1.2, 0.1);
+    }
   }
 
   public update(tel: VehicleTelemetry, dt: number, paused: boolean): void {

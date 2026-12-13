@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DrivingHud } from './components/DrivingHud';
 import { PauseModal } from './components/PauseModal';
 import { TitleOverlay } from './components/TitleOverlay';
+import { createInitialDamageState } from './game/damageModel';
 import { createInitialDriftState } from './game/driftScoring';
 import { ApexDriftEngine } from './game/engine';
 import { HERO_CAR_SPEC } from './game/tyrePhysics';
@@ -58,6 +59,8 @@ function createInitialTelemetry(): VehicleTelemetry {
     currentLapSec: 0,
     bestLapSec: null,
     drift: createInitialDriftState(),
+    damage: createInitialDamageState(),
+    propsSmashed: 0,
     wheels: [],
   };
 }
@@ -89,6 +92,7 @@ export default function App() {
           setTelemetry({
             ...snap,
             drift: { ...snap.drift },
+            damage: { ...snap.damage },
           });
         }
       },
@@ -134,6 +138,10 @@ export default function App() {
 
   const handleResetCar = useCallback(() => {
     engineRef.current?.resetCarPosition();
+  }, []);
+
+  const handleRepairCar = useCallback(() => {
+    engineRef.current?.repairCar();
   }, []);
 
   const handleRestart = useCallback(() => {
@@ -206,6 +214,7 @@ export default function App() {
           mapData={mapData}
           onPause={handlePause}
           onReset={handleResetCar}
+          onRepair={handleRepairCar}
           onCycleCamera={handleCycleCamera}
           onToggleAssist={handleToggleAssist}
           onTeleportZone={handleTeleportZone}

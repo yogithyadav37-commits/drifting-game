@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { buildOuterCircuitData, type CircuitSample } from './circuitGeometry';
-import type { ArenaMapData, MinimapSegment, RampMapMarker, UnderpassZone } from './types';
+import type {
+  ArenaMapData,
+  DestructiblePropKind,
+  DestructiblePropSpec,
+  MinimapSegment,
+  RampMapMarker,
+  UnderpassZone,
+} from './types';
 import type { RampColliderWedge, WallColliderBox } from './rapierVehicle';
 
 export interface ArenaBuildResult {
@@ -8,6 +15,13 @@ export interface ArenaBuildResult {
   walls: WallColliderBox[];
   ramps: RampColliderWedge[];
   overheadBoxes: WallColliderBox[];
+  destructibleProps: DestructiblePropSpec[];
+  syncDestructibleProp: (
+    index: number,
+    pos: { x: number; y: number; z: number },
+    quat: { x: number; y: number; z: number; w: number }
+  ) => void;
+  flushDestructibleProps: () => void;
   mapData: ArenaMapData;
   dispose: () => void;
 }
@@ -1128,7 +1142,84 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     );
   }
 
-  // --- 8. Instanced Motorsport Apex Cones ---
+  // --- 8. Live Physics-Destructible Map Props (Cones, Drift Barrels, Tyre Stacks & Trackside Bollards) ---
+  const destructibleProps: DestructiblePropSpec[] = [];
+  const propSlotLookup: Array<{ kind: DestructiblePropKind; instanceIdx: number }> = [];
+
+  const coneSpecs: DestructiblePropSpec[] = [];
+  const barrelSpecs: DestructiblePropSpec[] = [];
+  const tyreSpecs: DestructiblePropSpec[] = [];
+  const bollardSpecs: DestructiblePropSpec[] = [];
+
+  const registerProp = (kind: DestructiblePropKind, x: number, y: number, z: number, rotY = 0) => {
+    const id = destructibleProps.length;
+    const spec: DestructiblePropSpec = { id, kind, x, y, z, rotY };
+    destructibleProps.push(spec);
+    if (kind === 'cone') {
+      propSlotLookup.push({ kind, instanceIdx: coneSpecs.length });
+      coneSpecs.push(spec);
+    } else if (kind === 'barrel') {
+      propSlotLookup.push({ kind, instanceIdx: barrelSpecs.length });
+      barrelSpecs.push(spec);
+    } else if (kind === 'tyre_stack') {
+      propSlotLookup.push({ kind, instanceIdx: tyreSpecs.length });
+      tyreSpecs.push(spec);
+    } else {
+      propSlotLookup.push({ kind, instanceIdx: bollardSpecs.length });
+      bollardSpecs.push(spec);
+    }
+  };
+
+  // 24 Knockable Apex Cones around the 4 central clipping circles
+  for (const z of clippingZones.slice(0, 4)) {
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      registerProp('cone', z.x + Math.cos(a) * 13.5, 0.34, z.z + Math.sin(a) * 13.5, 0);
+    }
+  }
+
+  // 16 Smashable Red/White Drift Water Barrels in Arena & Outer Circuit corner shoulders
+  const barrelPlacements: Array<[number, number]> = [
+    [-15, 22], [-15.9, 21.1], [15, 22], [15.9, 21.1],
+    [-26, -30], [-25.1, -30.9], [26, -30], [25.1, -30.9],
+    [136, -138], [137.2, -137.4],
+    [188, 128], [186.8, 129.2],
+    [-132, 146], [-133.2, 145.2],
+    [-178, -96], [-176.8, -97.1],
+  ];
+  for (const [bx, bz] of barrelPlacements) {
+    registerProp('barrel', bx, 0.46, bz, 0);
+  }
+
+  // 14 Heavy Bouncy Rubber Tyre Stacks near Arena & Outer Circuit clipping walls
+  const tyrePlacements: Array<[number, number]> = [
+    [-9.5, 14.5], [9.5, 14.5],
+    [-54.5, 14.5], [54.5, 14.5],
+    [-20, -68], [20, -68],
+    [-20, 68], [20, 68],
+    [104, -129], [205, -62],
+    [146, 152], [-66, 150],
+    [-190, 42], [-120, -132],
+  ];
+  for (const [tx, tz] of tyrePlacements) {
+    registerProp('tyre_stack', tx, 0.42, tz, 0);
+  }
+
+  // 12 Breakable Trackside Marker Bollards along Outer Circuit shoulders
+  for (let i = 0; i < 12; i++) {
+    const sample = circuit.samples[Math.floor(((i + 0.5) / 12) * circuit.samples.length)];
+    const side = i % 2 === 0 ? 1 : -1;
+    const offset = circuit.roadHalfWidthM + 1.1;
+    registerProp(
+      'bollard',
+      sample.x + sample.nx * side * offset,
+      0.56,
+      sample.z + sample.nz * side * offset,
+      Math.atan2(sample.tx, sample.tz)
+    );
+  }
+
+  // Instanced Mesh 1: Apex Cones
   const coneGeo = track(new THREE.ConeGeometry(0.26, 0.68, 8));
   const coneMat = track(
     new THREE.MeshStandardMaterial({
@@ -1137,24 +1228,144 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
       metalness: 0.08,
     })
   );
-  const conePositions: Array<[number, number]> = [];
-  for (const z of clippingZones.slice(0, 4)) {
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2;
-      conePositions.push([z.x + Math.cos(a) * 13.5, z.z + Math.sin(a) * 13.5]);
-    }
-  }
-  const coneMesh = new THREE.InstancedMesh(coneGeo, coneMat, conePositions.length);
-  for (let i = 0; i < conePositions.length; i++) {
-    const [cx, cz] = conePositions[i];
-    dummy.position.set(cx, 0.34, cz);
+  const coneMesh = new THREE.InstancedMesh(coneGeo, coneMat, Math.max(1, coneSpecs.length));
+  coneMesh.frustumCulled = false;
+  coneMesh.castShadow = true;
+  coneSpecs.forEach((p, idx) => {
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, p.rotY, 0);
     dummy.scale.set(1, 1, 1);
-    dummy.rotation.set(0, 0, 0);
     dummy.updateMatrix();
-    coneMesh.setMatrixAt(i, dummy.matrix);
-  }
-  coneMesh.computeBoundingSphere();
+    coneMesh.setMatrixAt(idx, dummy.matrix);
+  });
   group.add(coneMesh);
+
+  // Instanced Mesh 2: Striped Motorsport Drift Barrels
+  const barrelCanvas = document.createElement('canvas');
+  barrelCanvas.width = 128;
+  barrelCanvas.height = 128;
+  const bCtx = barrelCanvas.getContext('2d')!;
+  bCtx.fillStyle = '#e02920';
+  bCtx.fillRect(0, 0, 128, 128);
+  bCtx.fillStyle = '#eef2f8';
+  bCtx.fillRect(0, 34, 128, 24);
+  bCtx.fillRect(0, 78, 128, 18);
+  const barrelTex = track(new THREE.CanvasTexture(barrelCanvas));
+  barrelTex.colorSpace = THREE.SRGBColorSpace;
+  const barrelGeo = track(new THREE.CylinderGeometry(0.34, 0.36, 0.92, 12));
+  const barrelMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: barrelTex,
+      roughness: 0.48,
+      metalness: 0.12,
+    })
+  );
+  const barrelMesh = new THREE.InstancedMesh(barrelGeo, barrelMat, Math.max(1, barrelSpecs.length));
+  barrelMesh.frustumCulled = false;
+  barrelMesh.castShadow = true;
+  barrelSpecs.forEach((p, idx) => {
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, p.rotY, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    barrelMesh.setMatrixAt(idx, dummy.matrix);
+  });
+  group.add(barrelMesh);
+
+  // Instanced Mesh 3: Stacked Rubber Tyre Barriers
+  const tyreStackGeo = track(new THREE.CylinderGeometry(0.46, 0.48, 0.84, 14));
+  const tyreStackMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x16181e,
+      roughness: 0.88,
+      metalness: 0.06,
+    })
+  );
+  const tyreStackMesh = new THREE.InstancedMesh(tyreStackGeo, tyreStackMat, Math.max(1, tyreSpecs.length));
+  tyreStackMesh.frustumCulled = false;
+  tyreStackMesh.castShadow = true;
+  tyreSpecs.forEach((p, idx) => {
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, p.rotY, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    tyreStackMesh.setMatrixAt(idx, dummy.matrix);
+  });
+  group.add(tyreStackMesh);
+
+  // Instanced Mesh 4: Breakable Trackside Bollards
+  const bollardGeo = track(new THREE.BoxGeometry(0.18, 1.12, 0.18));
+  const bollardMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: barrelTex,
+      roughness: 0.4,
+      metalness: 0.1,
+    })
+  );
+  const bollardMesh = new THREE.InstancedMesh(bollardGeo, bollardMat, Math.max(1, bollardSpecs.length));
+  bollardMesh.frustumCulled = false;
+  bollardMesh.castShadow = true;
+  bollardSpecs.forEach((p, idx) => {
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, p.rotY, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    bollardMesh.setMatrixAt(idx, dummy.matrix);
+  });
+  group.add(bollardMesh);
+
+  const propDummy = new THREE.Object3D();
+  let conesDirty = false;
+  let barrelsDirty = false;
+  let tyresDirty = false;
+  let bollardsDirty = false;
+
+  const syncDestructibleProp = (
+    index: number,
+    pos: { x: number; y: number; z: number },
+    quat: { x: number; y: number; z: number; w: number }
+  ) => {
+    const slot = propSlotLookup[index];
+    if (!slot) return;
+    propDummy.position.set(pos.x, pos.y, pos.z);
+    propDummy.quaternion.set(quat.x, quat.y, quat.z, quat.w);
+    propDummy.scale.set(1, 1, 1);
+    propDummy.updateMatrix();
+    if (slot.kind === 'cone') {
+      coneMesh.setMatrixAt(slot.instanceIdx, propDummy.matrix);
+      conesDirty = true;
+    } else if (slot.kind === 'barrel') {
+      barrelMesh.setMatrixAt(slot.instanceIdx, propDummy.matrix);
+      barrelsDirty = true;
+    } else if (slot.kind === 'tyre_stack') {
+      tyreStackMesh.setMatrixAt(slot.instanceIdx, propDummy.matrix);
+      tyresDirty = true;
+    } else {
+      bollardMesh.setMatrixAt(slot.instanceIdx, propDummy.matrix);
+      bollardsDirty = true;
+    }
+  };
+
+  const flushDestructibleProps = () => {
+    if (conesDirty) {
+      coneMesh.instanceMatrix.needsUpdate = true;
+      conesDirty = false;
+    }
+    if (barrelsDirty) {
+      barrelMesh.instanceMatrix.needsUpdate = true;
+      barrelsDirty = false;
+    }
+    if (tyresDirty) {
+      tyreStackMesh.instanceMatrix.needsUpdate = true;
+      tyresDirty = false;
+    }
+    if (bollardsDirty) {
+      bollardMesh.instanceMatrix.needsUpdate = true;
+      bollardsDirty = false;
+    }
+  };
 
   // --- 9. Six Sculpted Steel Stunt Jump Ramps (4 Arena + 2 Optional Outer Circuit Kickers) ---
   const rampDeckTex = track(createRampDeckTexture(maxAnisotropy));
@@ -1560,6 +1771,9 @@ export function buildProvingGroundArena(maxAnisotropy: number): ArenaBuildResult
     walls,
     ramps,
     overheadBoxes,
+    destructibleProps,
+    syncDestructibleProp,
+    flushDestructibleProps,
     mapData: {
       radiusM: circuit.maxExtentM,
       segments: minimapSegments,

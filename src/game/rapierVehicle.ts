@@ -13,15 +13,32 @@ import {
   type DrivetrainState,
 } from './tyrePhysics';
 import { createInitialDriftState, stepDriftScoring } from './driftScoring';
+import {
+  applyCarImpactDamage,
+  computeDamageHandlingModifiers,
+  createInitialDamageState,
+  type DamageApplyResult,
+} from './damageModel';
 import type {
   ArenaMapData,
+  CarDamageState,
   CarPhysicsSpec,
   ControlInput,
+  DestructiblePropKind,
+  DestructiblePropSpec,
   DrivingSettings,
   SpawnZone,
   VehicleTelemetry,
   WheelTelemetry,
 } from './types';
+
+export interface PropSmashEvent {
+  kind: DestructiblePropKind;
+  speedRatio: number;
+  x: number;
+  y: number;
+  z: number;
+}
 
 export interface WallColliderBox {
   x: number;
@@ -89,8 +106,14 @@ export class RapierVehicleWorld {
   private chassisBody!: RAPIER.RigidBody;
   private chassisCollider!: RAPIER.Collider;
   private wallColliderHandles = new Set<number>();
+  private propColliderHandles = new Set<number>();
+  private propSpecs: DestructiblePropSpec[] = [];
+  private propBodies: RAPIER.RigidBody[] = [];
+  private propSmashedFlags: boolean[] = [];
+  private propsSmashedCount = 0;
   private drivetrain: DrivetrainState;
   private driftState = createInitialDriftState();
+  private damageState: CarDamageState = createInitialDamageState();
   private wheels: WheelMount[];
   private arenaData: ArenaMapData;
   private activeSpawnZone: SpawnZone = 'arena';
@@ -108,6 +131,8 @@ export class RapierVehicleWorld {
   private bestLapSec: number | null = null;
   private circuitCheckpointSouth = false;
 
+  public lastDamageResult: DamageApplyResult | null = null;
+  public lastPropSmashEvent: PropSmashEvent | null = null;
   public readonly telemetry: VehicleTelemetry;
 
   constructor(arenaData: ArenaMapData, spec: CarPhysicsSpec = HERO_CAR_SPEC) {
@@ -160,6 +185,8 @@ export class RapierVehicleWorld {
       currentLapSec: 0,
       bestLapSec: null,
       drift: this.driftState,
+      damage: this.damageState,
+      propsSmashed: 0,
       wheels: this.wheels.map((w) => ({
         id: w.id,
         grounded: true,
@@ -179,7 +206,8 @@ export class RapierVehicleWorld {
   public async init(
     walls: WallColliderBox[],
     ramps: RampColliderWedge[] = [],
-    overheadBoxes: WallColliderBox[] = []
+    overheadBoxes: WallColliderBox[] = [],
+    destructibleProps: DestructiblePropSpec[] = []
   ): Promise<void> {
     await ensureRapierInitialized();
 
@@ -257,7 +285,99 @@ export class RapierVehicleWorld {
       .setRestitution(0.1);
     this.chassisCollider = this.world.createCollider(chassisColDesc, this.chassisBody);
 
+    // Build real dynamic Rapier rigid bodies for all 66 destructible map props
+    this.propSpecs = destructibleProps;
+    this.propBodies = [];
+    this.propSmashedFlags = [];
+    this.propColliderHandles.clear();
+    this.propsSmashedCount = 0;
+
+    for (const p of destructibleProps) {
+      const halfA = p.rotY * 0.5;
+      const pBodyDesc = RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(p.x, p.y, p.z)
+        .setRotation({ x: 0, y: Math.sin(halfA), z: 0, w: Math.cos(halfA) })
+        .setLinearDamping(p.kind === 'tyre_stack' ? 0.55 : 0.72)
+        .setAngularDamping(p.kind === 'tyre_stack' ? 0.6 : 0.78);
+      const pBody = this.world.createRigidBody(pBodyDesc);
+
+      let colDesc: RAPIER.ColliderDesc;
+      if (p.kind === 'cone') {
+        colDesc = RAPIER.ColliderDesc.cylinder(0.33, 0.24)
+          .setMass(4.5)
+          .setFriction(0.55)
+          .setRestitution(0.35);
+      } else if (p.kind === 'barrel') {
+        colDesc = RAPIER.ColliderDesc.cylinder(0.45, 0.34)
+          .setMass(16)
+          .setFriction(0.55)
+          .setRestitution(0.32);
+      } else if (p.kind === 'tyre_stack') {
+        colDesc = RAPIER.ColliderDesc.cylinder(0.41, 0.45)
+          .setMass(26)
+          .setFriction(0.75)
+          .setRestitution(0.56);
+      } else {
+        colDesc = RAPIER.ColliderDesc.cuboid(0.1, 0.55, 0.1)
+          .setMass(6.5)
+          .setFriction(0.5)
+          .setRestitution(0.3);
+      }
+      const pCol = this.world.createCollider(colDesc, pBody);
+      pBody.sleep();
+      this.propColliderHandles.add(pCol.handle);
+      this.propBodies.push(pBody);
+      this.propSmashedFlags.push(false);
+    }
+
     this.resetCar(true, 'arena');
+  }
+
+  public repairCar(): void {
+    this.damageState = createInitialDamageState();
+    this.telemetry.damage = this.damageState;
+  }
+
+  public resetMapProps(
+    syncCb?: (
+      index: number,
+      pos: { x: number; y: number; z: number },
+      quat: { x: number; y: number; z: number; w: number }
+    ) => void
+  ): void {
+    this.propsSmashedCount = 0;
+    this.telemetry.propsSmashed = 0;
+    for (let i = 0; i < this.propBodies.length; i++) {
+      const body = this.propBodies[i];
+      const spec = this.propSpecs[i];
+      const halfA = spec.rotY * 0.5;
+      const q = { x: 0, y: Math.sin(halfA), z: 0, w: Math.cos(halfA) };
+      body.setTranslation({ x: spec.x, y: spec.y, z: spec.z }, true);
+      body.setRotation(q, true);
+      body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      body.sleep();
+      this.propSmashedFlags[i] = false;
+      if (syncCb) {
+        syncCb(i, { x: spec.x, y: spec.y, z: spec.z }, q);
+      }
+    }
+  }
+
+  public syncActiveProps(
+    syncCb: (
+      index: number,
+      pos: { x: number; y: number; z: number },
+      quat: { x: number; y: number; z: number; w: number }
+    ) => void
+  ): void {
+    for (let i = 0; i < this.propBodies.length; i++) {
+      const body = this.propBodies[i];
+      if (body.isSleeping()) continue;
+      const t = body.translation();
+      const r = body.rotation();
+      syncCb(i, t, r);
+    }
   }
 
   public resetCar(preserveTotalScore = true, targetZone?: SpawnZone): void {
@@ -309,7 +429,9 @@ export class RapierVehicleWorld {
     this.driftState = createInitialDriftState();
     this.driftState.totalScore = savedTotal;
     this.driftState.bestSingleDrift = savedBest;
+    this.damageState = createInitialDamageState();
     this.telemetry.drift = this.driftState;
+    this.telemetry.damage = this.damageState;
     this.telemetry.isShifting = false;
     this.telemetry.shiftDirection = 0;
     this.telemetry.revLimiterActive = false;
@@ -340,6 +462,8 @@ export class RapierVehicleWorld {
 
     this.wallImpactCooldown = Math.max(0, this.wallImpactCooldown - dt);
     this.wallImpactPulse = 0;
+    this.lastDamageResult = null;
+    this.lastPropSmashEvent = null;
 
     // Extract current chassis transform & velocity
     this.getChassisPose(_pos, _quat);
@@ -379,6 +503,9 @@ export class RapierVehicleWorld {
     this.smoothedLatAccel += (clamp(rawLatAccel, -18, 18) - this.smoothedLatAccel) * accelAlpha;
     _prevLinVel.copy(_linVel);
 
+    // Subtle handling modifiers from localized car damage
+    const dmgMods = computeDamageHandlingModifiers(this.damageState);
+
     // Drivetrain step (passes totalSpeed & slip angle so auto gearbox holds drift torque band smoothly)
     const drive = stepDrivetrain(
       this.drivetrain,
@@ -395,9 +522,10 @@ export class RapierVehicleWorld {
       totalSpeed,
       absSlipDegNow
     );
+    drive.driveForceN *= dmgMods.enginePowerScale;
 
-    // Smooth steering rack actuator (eliminates jitter, snaps fast on counter-lean!)
-    const targetSteerRad = computeAssistedSteerAngle(
+    // Smooth steering rack actuator (crisp sharper turn-in, progressive counter-lean!)
+    const rawTargetSteer = computeAssistedSteerAngle(
       input.steer,
       forwardSpeed,
       rightSpeed,
@@ -405,10 +533,15 @@ export class RapierVehicleWorld {
       this.spec,
       settings.countersteerAssist
     );
+    const targetSteerRad = clamp(
+      rawTargetSteer + dmgMods.alignmentSteerBiasRad,
+      -this.spec.maxSteerRad,
+      this.spec.maxSteerRad
+    );
     const reversingRack =
       Math.sign(targetSteerRad) !== Math.sign(this.smoothedSteerRad) &&
       Math.abs(this.smoothedSteerRad) > 0.03;
-    const rackSpeed = isCounterSteering || reversingRack ? 32 : 14;
+    const rackSpeed = isCounterSteering || reversingRack ? 13 : 11;
     this.smoothedSteerRad += (targetSteerRad - this.smoothedSteerRad) * (1 - Math.exp(-rackSpeed * dt));
     const steerAngleRad = this.smoothedSteerRad;
 
@@ -452,7 +585,9 @@ export class RapierVehicleWorld {
         true,
         undefined,
         undefined,
-        this.chassisCollider
+        this.chassisCollider,
+        undefined,
+        (col) => !this.propColliderHandles.has(col.handle)
       );
 
       const wheelSteer = w.isFront ? steerAngleRad : 0;
@@ -539,7 +674,7 @@ export class RapierVehicleWorld {
           w.isRear,
           input.handbrake,
           drive.clutchKickBurst,
-          1.0,
+          dmgMods.gripScale,
           input.throttle,
           isCounterSteering
         );
@@ -600,30 +735,6 @@ export class RapierVehicleWorld {
             x: (_linVel.x / totalSpeed) * dragForce * dt,
             y: -this.spec.downforceCoeff * totalSpeed * totalSpeed * dt,
             z: (_linVel.z / totalSpeed) * dragForce * dt,
-          },
-          true
-        );
-      }
-
-      // Subtle drift-scrubbing compensation (scaled down so real rear tyre drive & momentum lead the drift!)
-      if (
-        absSlipDegNow > 14 &&
-        input.throttle > 0.35 &&
-        totalSpeed > 5.5 &&
-        totalSpeed < 22 &&
-        !input.handbrake &&
-        !isCounterSteering
-      ) {
-        const horizVelMag = Math.hypot(_linVel.x, _linVel.z) || 1;
-        const driftDriveX = _forward.x * 0.62 + (_linVel.x / horizVelMag) * 0.38;
-        const driftDriveZ = _forward.z * 0.62 + (_linVel.z / horizVelMag) * 0.38;
-        const normLen = Math.hypot(driftDriveX, driftDriveZ) || 1;
-        const sustainPush = 680 * input.throttle * dt;
-        this.chassisBody.applyImpulse(
-          {
-            x: (driftDriveX / normLen) * sustainPush,
-            y: 0,
-            z: (driftDriveZ / normLen) * sustainPush,
           },
           true
         );
@@ -711,7 +822,7 @@ export class RapierVehicleWorld {
       }
     }
 
-    // Detect real wall crashes (ignore gentle light grazes so clean drifts are never unfairly wiped!)
+    // Detect real wall crashes & apply localized car + map damage!
     let touchingWall = false;
     this.world.contactPairsWith(this.chassisCollider, (otherCollider) => {
       if (this.wallColliderHandles.has(otherCollider.handle)) {
@@ -719,16 +830,85 @@ export class RapierVehicleWorld {
       }
     });
 
+    const dvX = postLv.x - _linVel.x;
+    const dvZ = postLv.z - _linVel.z;
+    const impactDeltaV = Math.hypot(dvX, dvZ);
     const speedDrop = Math.max(0, this.prevSpeedMps - postSpeed);
     this.prevSpeedMps = postSpeed;
 
     if (
       touchingWall &&
       this.wallImpactCooldown <= 0 &&
-      (speedDrop > 2.4 || (speedDrop > 1.0 && postSpeed > 9.5))
+      (impactDeltaV > 2.2 || speedDrop > 2.0 || (speedDrop > 0.9 && postSpeed > 8.5))
     ) {
-      this.wallImpactPulse = clamp(Math.max(speedDrop / 7.5, 0.42), 0.35, 1.0);
-      this.wallImpactCooldown = 0.55;
+      const severity = Math.max(impactDeltaV / 9.5, speedDrop / 7.2);
+      this.wallImpactPulse = clamp(severity, 0.25, 1.0);
+      this.wallImpactCooldown = 0.42;
+
+      // Project velocity change onto chassis local frame to localize front/rear/left/right hit zone
+      // If wall pushes car backward (+_forward is -Z local, so push along -_forward means front hit -> localZ = -1)
+      const pushRight = dvX * _right.x + dvZ * _right.z;
+      const pushFwd = dvX * _forward.x + dvZ * _forward.z;
+      let localHitX = -pushRight;
+      let localHitZ = pushFwd;
+      const hitLen = Math.hypot(localHitX, localHitZ);
+      if (hitLen < 0.05) {
+        // Fallback to current travel direction
+        localHitX = finalRight;
+        localHitZ = -finalFwd;
+      }
+      const normHit = Math.hypot(localHitX, localHitZ) || 1;
+      localHitX /= normHit;
+      localHitZ /= normHit;
+
+      const worldHitX = _pos.x + _right.x * localHitX * 0.95 - _forward.x * localHitZ * 1.95;
+      const worldHitY = Math.max(0.35, _pos.y + 0.15);
+      const worldHitZ = _pos.z + _right.z * localHitX * 0.95 - _forward.z * localHitZ * 1.95;
+
+      this.lastDamageResult = applyCarImpactDamage(this.damageState, {
+        strength: this.wallImpactPulse,
+        localHitX,
+        localHitZ,
+        worldX: worldHitX,
+        worldY: worldHitY,
+        worldZ: worldHitZ,
+      });
+    }
+
+    // Track smashed destructible map props (cones, barrels, tyre stacks, bollards)
+    for (let i = 0; i < this.propBodies.length; i++) {
+      if (this.propSmashedFlags[i]) continue;
+      const pBody = this.propBodies[i];
+      if (pBody.isSleeping()) continue;
+      const t = pBody.translation();
+      const s = this.propSpecs[i];
+      const distToCar = Math.hypot(t.x - _pos.x, t.z - _pos.z);
+      if (distToCar > 12) continue;
+      const disp = Math.hypot(t.x - s.x, t.z - s.z);
+      const pv = pBody.linvel();
+      const pSpeed = Math.hypot(pv.x, pv.y, pv.z);
+      if (disp > 0.32 || pSpeed > 1.6) {
+        this.propSmashedFlags[i] = true;
+        this.propsSmashedCount += 1;
+        this.lastPropSmashEvent = {
+          kind: s.kind,
+          speedRatio: clamp(postSpeed / 22, 0.3, 1.0),
+          x: t.x,
+          y: Math.max(0.3, t.y),
+          z: t.z,
+        };
+        // Heavy tyre stacks / barrels lightly scuff car bumper when slammed fast
+        if ((s.kind === 'tyre_stack' || s.kind === 'barrel') && postSpeed > 11) {
+          applyCarImpactDamage(this.damageState, {
+            strength: 0.22,
+            localHitX: 0,
+            localHitZ: -1,
+            worldX: t.x,
+            worldY: 0.45,
+            worldZ: t.z,
+          });
+        }
+      }
     }
 
     const slipAngleDeg = THREE.MathUtils.radToDeg(bodySlipRad);
@@ -836,6 +1016,8 @@ export class RapierVehicleWorld {
     this.telemetry.lapCount = this.lapCount;
     this.telemetry.currentLapSec = this.currentLapSec;
     this.telemetry.bestLapSec = this.bestLapSec;
+    this.telemetry.damage = this.damageState;
+    this.telemetry.propsSmashed = this.propsSmashedCount;
   }
 
   public dispose(): void {

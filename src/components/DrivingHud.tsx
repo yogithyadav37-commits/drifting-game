@@ -1,4 +1,4 @@
-import { Camera, MapPin, Pause, RotateCcw, Sliders, Volume2, VolumeX } from 'lucide-react';
+import { Camera, MapPin, Pause, RotateCcw, Sliders, Volume2, VolumeX, Wrench } from 'lucide-react';
 import type { ArenaMapData, DrivingSettings, SpawnZone, VehicleTelemetry } from '../game/types';
 
 interface DrivingHudProps {
@@ -7,6 +7,7 @@ interface DrivingHudProps {
   mapData: ArenaMapData | null;
   onPause: () => void;
   onReset: () => void;
+  onRepair?: () => void;
   onCycleCamera: () => void;
   onToggleAssist: () => void;
   onTeleportZone: (zone: SpawnZone) => void;
@@ -33,6 +34,7 @@ export function DrivingHud({
   mapData,
   onPause,
   onReset,
+  onRepair,
   onCycleCamera,
   onToggleAssist,
   onTeleportZone,
@@ -70,6 +72,11 @@ export function DrivingHud({
   const toMapY = (wz: number) => mapSize / 2 + wz * mapScale;
   const carHeadingDeg = (telemetry.headingRad * 180) / Math.PI;
   const nextZone: SpawnZone = telemetry.activeZone === 'circuit' ? 'arena' : 'circuit';
+  const { damage } = telemetry;
+  const integrityPct = Math.max(0, Math.round((1 - damage.overall) * 100));
+  const showDamageCard = damage.overall > 0.01 || telemetry.propsSmashed > 0;
+  const zoneColor = (val: number) =>
+    val > 0.65 ? '#FF3B30' : val > 0.25 ? '#FF9F0A' : 'rgba(242,244,248,0.22)';
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 md:p-6">
@@ -176,28 +183,86 @@ export function DrivingHud({
             </div>
           </div>
 
-          <div className="bg-[#0A0B0E]/82 border border-white/12 px-3.5 py-2.5 min-w-[146px]">
-            <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#7E8796]">
-              TOTAL DRIFT
-            </div>
-            <div
-              data-testid="hud-total-score"
-              className="font-mono font-bold text-xl text-[#F2F4F8] tabular-nums leading-tight mt-0.5"
-            >
-              {Math.round(drift.totalScore).toLocaleString()}
-            </div>
-            <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1.5 pt-1.5 border-t border-white/10">
-              <span>BEST</span>
-              <span className="text-[#F2F4F8] tabular-nums">
-                {Math.round(drift.bestSingleDrift).toLocaleString()}
-              </span>
-            </div>
-            {telemetry.activeZone === 'circuit' && (
-              <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1 pt-1 border-t border-white/10">
-                <span>LAP {telemetry.lapCount + 1}</span>
-                <span data-testid="hud-lap-time" className="text-[#FF3B30] tabular-nums">
-                  {formatLapTime(telemetry.currentLapSec)}
+          <div className="flex flex-col gap-2">
+            <div className="bg-[#0A0B0E]/82 border border-white/12 px-3.5 py-2.5 min-w-[146px]">
+              <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#7E8796]">
+                TOTAL DRIFT
+              </div>
+              <div
+                data-testid="hud-total-score"
+                className="font-mono font-bold text-xl text-[#F2F4F8] tabular-nums leading-tight mt-0.5"
+              >
+                {Math.round(drift.totalScore).toLocaleString()}
+              </div>
+              <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1.5 pt-1.5 border-t border-white/10">
+                <span>BEST</span>
+                <span className="text-[#F2F4F8] tabular-nums">
+                  {Math.round(drift.bestSingleDrift).toLocaleString()}
                 </span>
+              </div>
+              {telemetry.activeZone === 'circuit' && (
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1 pt-1 border-t border-white/10">
+                  <span>LAP {telemetry.lapCount + 1}</span>
+                  <span data-testid="hud-lap-time" className="text-[#FF3B30] tabular-nums">
+                    {formatLapTime(telemetry.currentLapSec)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {showDamageCard && (
+              <div
+                data-testid="hud-damage-card"
+                className="bg-[#0A0B0E]/84 border border-white/12 px-3 py-2 min-w-[146px] pointer-events-auto"
+              >
+                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.16em]">
+                  <span className="text-[#7E8796]">CHASSIS</span>
+                  <span
+                    data-testid="hud-integrity-pct"
+                    className={`font-bold tabular-nums ${
+                      integrityPct < 60 ? 'text-[#FF3B30]' : 'text-[#F2F4F8]'
+                    }`}
+                  >
+                    {integrityPct}%
+                  </span>
+                </div>
+                <div className="w-full h-1 bg-white/10 mt-1 overflow-hidden">
+                  <div
+                    className="h-full transition-all duration-150"
+                    style={{
+                      width: `${integrityPct}%`,
+                      backgroundColor: integrityPct < 60 ? '#FF3B30' : '#F2F4F8',
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between mt-1.5 text-[9px] font-mono text-[#7E8796]">
+                  <div className="flex items-center gap-1" title="Front / Rear / Left / Right chassis zones">
+                    <span className="inline-block w-2 h-2" style={{ backgroundColor: zoneColor(damage.front) }} />
+                    <span className="inline-block w-2 h-2" style={{ backgroundColor: zoneColor(damage.rear) }} />
+                    <span className="inline-block w-2 h-2" style={{ backgroundColor: zoneColor(damage.left) }} />
+                    <span className="inline-block w-2 h-2" style={{ backgroundColor: zoneColor(damage.right) }} />
+                  </div>
+                  {telemetry.propsSmashed > 0 && (
+                    <span data-testid="hud-props-smashed" className="text-[#B8C0CE] tabular-nums">
+                      {telemetry.propsSmashed} HIT
+                    </span>
+                  )}
+                </div>
+                {damage.overall > 0.01 && onRepair && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="hud-repair-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onRepair();
+                    }}
+                    className="mt-1.5 w-full py-1 bg-[#1B2028] hover:bg-[#FF3B30] hover:text-[#0A0B0E] border border-white/15 flex items-center justify-center gap-1 text-[10px] font-mono font-bold uppercase tracking-[0.14em] text-[#F2F4F8] transition-colors cursor-pointer"
+                  >
+                    <Wrench className="w-3 h-3" />
+                    <span>REPAIR</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
