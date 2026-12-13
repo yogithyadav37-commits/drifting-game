@@ -1,0 +1,519 @@
+import { Camera, MapPin, Pause, RotateCcw, Sliders, Volume2, VolumeX } from 'lucide-react';
+import type { ArenaMapData, DrivingSettings, SpawnZone, VehicleTelemetry } from '../game/types';
+
+interface DrivingHudProps {
+  telemetry: VehicleTelemetry;
+  settings: DrivingSettings;
+  mapData: ArenaMapData | null;
+  onPause: () => void;
+  onReset: () => void;
+  onCycleCamera: () => void;
+  onToggleAssist: () => void;
+  onTeleportZone: (zone: SpawnZone) => void;
+  onToggleMute: () => void;
+}
+
+function formatGear(gear: number): string {
+  if (gear === -1) return 'R';
+  if (gear === 0) return 'N';
+  return String(gear);
+}
+
+function formatLapTime(sec: number): string {
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  const whole = Math.floor(rem);
+  const tenths = Math.floor((rem - whole) * 10);
+  return `${mins}:${String(whole).padStart(2, '0')}.${tenths}`;
+}
+
+export function DrivingHud({
+  telemetry,
+  settings,
+  mapData,
+  onPause,
+  onReset,
+  onCycleCamera,
+  onToggleAssist,
+  onTeleportZone,
+  onToggleMute,
+}: DrivingHudProps) {
+  const displaySpeed =
+    settings.speedUnit === 'mph'
+      ? Math.round(telemetry.speedKmh * 0.621371)
+      : Math.round(telemetry.speedKmh);
+  const unitLabel = settings.speedUnit === 'mph' ? 'MPH' : 'KM/H';
+
+  const rpmRatio = Math.min(1, Math.max(0, telemetry.rpm / telemetry.maxRpm));
+  const isRedline = telemetry.rpm >= telemetry.redlineRpm;
+
+  const radius = 64;
+  const cx = 82;
+  const cy = 82;
+  const startAngleDeg = 140;
+  const sweepDeg = 225;
+  const circumference = 2 * Math.PI * radius;
+  const arcLen = (sweepDeg / 360) * circumference;
+  const filledLen = arcLen * rpmRatio;
+  const redlineStartRatio = telemetry.redlineRpm / telemetry.maxRpm;
+  const redlineLen = arcLen * (1 - redlineStartRatio);
+
+  const { drift } = telemetry;
+  const absSlip = Math.round(Math.abs(drift.slipAngleDeg));
+  const showDriftBanner =
+    drift.isDrifting || drift.lastEvent !== 'none' || drift.currentScore > 0;
+
+  // Expanded minimap covering both Outer Drift Circuit (~245m radius) and Central Arena
+  const mapSize = 148;
+  const mapScale = (mapSize - 18) / ((mapData?.radiusM ?? 245) * 2);
+  const toMapX = (wx: number) => mapSize / 2 + wx * mapScale;
+  const toMapY = (wz: number) => mapSize / 2 + wz * mapScale;
+  const carHeadingDeg = (telemetry.headingRad * 180) / Math.PI;
+  const nextZone: SpawnZone = telemetry.activeZone === 'circuit' ? 'arena' : 'circuit';
+
+  return (
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 md:p-6">
+      {/* TOP BAR */}
+      <div className="flex items-start justify-between gap-4">
+        {/* Top-Left: Expanded Arena + Outer Circuit Minimap + Session Drift & Lap Totals */}
+        <div className="flex items-start gap-3">
+          <div
+            className="bg-[#0A0B0E]/82 border border-white/12 p-1.5 relative"
+            aria-label="Proving ground and outer circuit minimap"
+          >
+            <svg width={mapSize} height={mapSize} viewBox={`0 0 ${mapSize} ${mapSize}`}>
+              {mapData?.segments.map((seg, idx) => {
+                const d =
+                  seg.points
+                    .map(([x, z], i) => `${i === 0 ? 'M' : 'L'}${toMapX(x).toFixed(1)},${toMapY(z).toFixed(1)}`)
+                    .join(' ') + (seg.closed ? ' Z' : '');
+                if (seg.kind === 'circuit_road') {
+                  return (
+                    <path
+                      key={idx}
+                      d={d}
+                      fill="none"
+                      stroke="rgba(226,232,240,0.44)"
+                      strokeWidth={6.5}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  );
+                }
+                return (
+                  <path
+                    key={idx}
+                    d={d}
+                    fill={seg.kind === 'boundary' ? 'rgba(26,30,38,0.72)' : 'none'}
+                    stroke={seg.kind === 'boundary' ? 'rgba(242,244,248,0.52)' : 'rgba(126,135,150,0.4)'}
+                    strokeWidth={seg.kind === 'boundary' ? 1.4 : 0.9}
+                  />
+                );
+              })}
+
+              {/* Clipping zones */}
+              {mapData?.clippingZones.map((z) => (
+                <circle
+                  key={z.label}
+                  cx={toMapX(z.x)}
+                  cy={toMapY(z.z)}
+                  r={Math.max(2.6, z.radius * mapScale)}
+                  fill="rgba(255,59,48,0.22)"
+                  stroke="#FF3B30"
+                  strokeWidth="0.9"
+                  strokeOpacity="0.75"
+                />
+              ))}
+
+              {/* Stunt Jump Ramps */}
+              {mapData?.ramps.map((r, idx) => (
+                <g
+                  key={`ramp-${idx}`}
+                  transform={`translate(${toMapX(r.x).toFixed(1)}, ${toMapY(r.z).toFixed(1)}) rotate(${((-r.rotY * 180) / Math.PI).toFixed(1)})`}
+                >
+                  <rect
+                    x={-Math.max(1.8, (r.width * mapScale) * 0.5)}
+                    y={-Math.max(2.4, (r.length * mapScale) * 0.5)}
+                    width={Math.max(3.6, r.width * mapScale)}
+                    height={Math.max(4.8, r.length * mapScale)}
+                    fill="rgba(255,59,48,0.65)"
+                    stroke="#F2F4F8"
+                    strokeWidth="0.6"
+                  />
+                </g>
+              ))}
+
+              {/* Drift-Under Containers */}
+              {mapData?.underpassZones.map((u) => (
+                <g
+                  key={u.label}
+                  transform={`translate(${toMapX(u.x).toFixed(1)}, ${toMapY(u.z).toFixed(1)}) rotate(${((-u.rotY * 180) / Math.PI).toFixed(1)})`}
+                >
+                  <rect
+                    x={-Math.max(2.2, u.halfWidth * mapScale)}
+                    y={-Math.max(1.4, u.halfDepth * mapScale * 0.7)}
+                    width={Math.max(4.4, u.halfWidth * 2 * mapScale)}
+                    height={Math.max(2.8, u.halfDepth * 1.4 * mapScale)}
+                    fill="rgba(242,244,248,0.32)"
+                    stroke="#F2F4F8"
+                    strokeWidth="0.8"
+                  />
+                </g>
+              ))}
+
+              {/* Player directional chevron */}
+              <g
+                transform={`translate(${toMapX(telemetry.posX).toFixed(1)}, ${toMapY(telemetry.posZ).toFixed(1)}) rotate(${carHeadingDeg.toFixed(1)})`}
+              >
+                <polygon points="0,-6 4.5,5 0,2.5 -4.5,5" fill="#FF3B30" stroke="#F2F4F8" strokeWidth="0.9" />
+              </g>
+            </svg>
+            <div
+              data-testid="hud-active-zone"
+              className="absolute bottom-1 left-1.5 text-[9px] font-mono uppercase tracking-[0.16em] text-[#B8C0CE]"
+            >
+              {telemetry.activeZone === 'circuit' ? 'CIRCUIT' : 'ARENA'}
+            </div>
+          </div>
+
+          <div className="bg-[#0A0B0E]/82 border border-white/12 px-3.5 py-2.5 min-w-[146px]">
+            <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#7E8796]">
+              TOTAL DRIFT
+            </div>
+            <div
+              data-testid="hud-total-score"
+              className="font-mono font-bold text-xl text-[#F2F4F8] tabular-nums leading-tight mt-0.5"
+            >
+              {Math.round(drift.totalScore).toLocaleString()}
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1.5 pt-1.5 border-t border-white/10">
+              <span>BEST</span>
+              <span className="text-[#F2F4F8] tabular-nums">
+                {Math.round(drift.bestSingleDrift).toLocaleString()}
+              </span>
+            </div>
+            {telemetry.activeZone === 'circuit' && (
+              <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1 pt-1 border-t border-white/10">
+                <span>LAP {telemetry.lapCount + 1}</span>
+                <span data-testid="hud-lap-time" className="text-[#FF3B30] tabular-nums">
+                  {formatLapTime(telemetry.currentLapSec)}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Top-Center: Dynamic Drift Angle, Unbanked Score & Combo Multiplier */}
+        <div className="flex flex-col items-center min-w-[220px]">
+          {showDriftBanner && (
+            <div className="flex flex-col items-center">
+              {drift.isDrifting ? (
+                <div className="bg-[#0A0B0E]/86 border-t-2 border-[#FF3B30] px-5 py-2.5 text-center min-w-[220px]">
+                  <div className="flex items-center justify-center gap-3">
+                    <span
+                      data-testid="hud-drift-angle"
+                      className="font-mono text-xs uppercase tracking-[0.18em] text-[#B8C0CE] tabular-nums"
+                    >
+                      {telemetry.isAirborne ? 'AIRTIME' : `${absSlip}° ANGLE`}
+                    </span>
+                    <span className="px-1.5 py-0.5 bg-[#FF3B30] text-[#0A0B0E] font-mono font-bold text-xs tabular-nums">
+                      {drift.comboMultiplier}X
+                    </span>
+                    {drift.activeZoneTag === 'underpass' && (
+                      <span className="font-mono text-[10px] font-bold tracking-[0.14em] text-[#FF3B30]">
+                        2.0× UNDERPASS
+                      </span>
+                    )}
+                    {drift.activeZoneTag === 'clipping' && (
+                      <span className="font-mono text-[10px] font-bold tracking-[0.14em] text-[#FF3B30]">
+                        1.5× ZONE
+                      </span>
+                    )}
+                    {drift.activeZoneTag === 'airtime' && (
+                      <span className="font-mono text-[10px] font-bold tracking-[0.14em] text-[#FF3B30]">
+                        1.5× JUMP
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    data-testid="hud-active-drift"
+                    className="font-display font-bold text-3xl text-[#F2F4F8] tabular-nums tracking-wider mt-0.5 hud-text-shadow"
+                  >
+                    +{Math.round(drift.currentScore).toLocaleString()}
+                  </div>
+                  <div className="w-full h-1 bg-white/12 mt-1.5 overflow-hidden">
+                    <div
+                      className="h-full bg-[#FF3B30]"
+                      style={{ width: `${Math.round(drift.comboProgress * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              ) : drift.lastEvent === 'banked' ? (
+                <div className="bg-[#0A0B0E]/86 border border-white/15 px-5 py-2 text-center">
+                  <div className="font-mono text-[10px] tracking-[0.2em] uppercase text-[#7E8796]">
+                    DRIFT BANKED
+                  </div>
+                  <div className="font-display font-bold text-2xl text-[#F2F4F8] tabular-nums">
+                    +{drift.lastEventPoints.toLocaleString()}
+                  </div>
+                </div>
+              ) : drift.lastEvent === 'wall_hit' ? (
+                <div className="bg-[#0A0B0E]/90 border border-[#FF3B30] px-5 py-2 text-center">
+                  <div className="font-mono text-[11px] font-bold tracking-[0.2em] uppercase text-[#FF3B30]">
+                    WALL IMPACT · COMBO RESET
+                  </div>
+                  {drift.lastEventPoints > 0 && (
+                    <div className="font-mono text-xs text-[#7E8796] line-through tabular-nums mt-0.5">
+                      {drift.lastEventPoints.toLocaleString()} PTS LOST
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+
+        {/* Top-Right: Compact Utility Buttons (Circuit/Arena Switcher, Audio, Camera, Assist, Reset, Pause) */}
+        <div className="flex items-center gap-1.5 pointer-events-auto">
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-zone-switch"
+            aria-label={
+              nextZone === 'circuit'
+                ? 'Teleport to Outer Drift Circuit'
+                : 'Return to Central Arena'
+            }
+            title={
+              nextZone === 'circuit'
+                ? 'Jump straight to Outer Drift Circuit'
+                : 'Return to Central Stunt Arena'
+            }
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onTeleportZone(nextZone);
+            }}
+            className="h-9 px-2.5 bg-[#0A0B0E]/86 hover:bg-[#1B2028] border border-[#FF3B30]/75 flex items-center gap-1.5 text-[11px] font-mono uppercase text-[#F2F4F8] cursor-pointer"
+          >
+            <MapPin className="w-3.5 h-3.5 text-[#FF3B30]" />
+            <span>{nextZone === 'circuit' ? 'CIRCUIT' : 'ARENA'}</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={settings.audioMuted ? 'Unmute Engine Audio' : 'Mute Engine Audio'}
+            title={settings.audioMuted ? 'Unmute Audio' : 'Mute Audio'}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleMute();
+            }}
+            className="w-9 h-9 bg-[#0A0B0E]/82 hover:bg-[#1B2028] border border-white/12 flex items-center justify-center text-[#F2F4F8] cursor-pointer"
+          >
+            {settings.audioMuted ? (
+              <VolumeX className="w-4 h-4 text-[#7E8796]" />
+            ) : (
+              <Volume2 className="w-4 h-4 text-[#F2F4F8]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={`Cycle Camera (${settings.cameraMode})`}
+            title="Cycle Camera [C]"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onCycleCamera();
+            }}
+            className="h-9 px-2.5 bg-[#0A0B0E]/82 hover:bg-[#1B2028] border border-white/12 flex items-center gap-1.5 text-[11px] font-mono uppercase text-[#F2F4F8] cursor-pointer"
+          >
+            <Camera className="w-3.5 h-3.5 text-[#7E8796]" />
+            <span className="hidden sm:inline">{settings.cameraMode}</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Toggle Countersteer Assist"
+            title="Toggle Countersteer Assist [T]"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleAssist();
+            }}
+            className={`h-9 px-2.5 bg-[#0A0B0E]/82 hover:bg-[#1B2028] border flex items-center gap-1.5 text-[11px] font-mono uppercase cursor-pointer ${
+              settings.countersteerAssist
+                ? 'border-[#FF3B30]/70 text-[#F2F4F8]'
+                : 'border-white/12 text-[#7E8796]'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5 text-[#FF3B30]" />
+            <span className="hidden sm:inline">
+              AST {settings.countersteerAssist ? 'ON' : 'OFF'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Reset Car Position"
+            title="Reset Car [R]"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onReset();
+            }}
+            className="w-9 h-9 bg-[#0A0B0E]/82 hover:bg-[#1B2028] border border-white/12 flex items-center justify-center text-[#F2F4F8] cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Pause Game"
+            title="Pause [Esc]"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onPause();
+            }}
+            className="w-9 h-9 bg-[#0A0B0E]/82 hover:bg-[#1B2028] border border-white/12 flex items-center justify-center text-[#F2F4F8] cursor-pointer"
+          >
+            <Pause className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* BOTTOM BAR */}
+      <div className="flex items-end justify-between gap-4">
+        <div className="hidden sm:flex items-center gap-3 text-[10px] font-mono tracking-[0.16em] uppercase text-[#9AA3B2] hud-text-shadow">
+          <span>SPACE HANDBRAKE</span>
+          <span>·</span>
+          <span>SHIFT CLUTCH KICK</span>
+          <span>·</span>
+          <span>Q/E GEAR ({settings.transmission.toUpperCase()})</span>
+          <span>·</span>
+          <span>{telemetry.inputSource.toUpperCase()}</span>
+        </div>
+
+        {/* Bottom-Right: Precision Motorsport Instrument Cluster */}
+        <div className="ml-auto flex items-end gap-3 bg-[#0A0B0E]/84 border border-white/12 px-4 py-3">
+          <div className="flex flex-col items-end justify-between self-stretch py-1 gap-2">
+            <div className="flex items-center gap-1.5">
+              {telemetry.handbrake && (
+                <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#FF3B30] text-[#0A0B0E]">
+                  HB
+                </span>
+              )}
+              {telemetry.clutchKickActive && (
+                <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#F2F4F8] text-[#0A0B0E]">
+                  CLUTCH
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-end gap-1.5 h-16">
+              <div className="flex flex-col items-center gap-1 h-full justify-end">
+                <div className="w-2 h-12 bg-white/10 flex flex-col justify-end">
+                  <div
+                    className="w-full bg-[#FF3B30]"
+                    style={{ height: `${Math.round(telemetry.brake * 100)}%` }}
+                  />
+                </div>
+                <span className="text-[9px] font-mono text-[#7E8796]">BRK</span>
+              </div>
+
+              <div className="flex flex-col items-center gap-1 h-full justify-end">
+                <div className="w-2 h-12 bg-white/10 flex flex-col justify-end">
+                  <div
+                    className="w-full bg-[#F2F4F8]"
+                    style={{ height: `${Math.round(telemetry.throttle * 100)}%` }}
+                  />
+                </div>
+                <span className="text-[9px] font-mono text-[#7E8796]">THR</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="relative w-[164px] h-[142px] flex items-center justify-center">
+            <svg width="164" height="148" viewBox="0 0 164 148" className="overflow-visible">
+              <circle
+                cx={cx}
+                cy={cy}
+                r={radius}
+                fill="none"
+                stroke="rgba(242,244,248,0.12)"
+                strokeWidth="8"
+                strokeDasharray={`${arcLen} ${circumference}`}
+                transform={`rotate(${startAngleDeg} ${cx} ${cy})`}
+              />
+              <circle
+                cx={cx}
+                cy={cy}
+                r={radius}
+                fill="none"
+                stroke="rgba(255,59,48,0.35)"
+                strokeWidth="8"
+                strokeDasharray={`${redlineLen} ${circumference}`}
+                strokeDashoffset={-(arcLen - redlineLen)}
+                transform={`rotate(${startAngleDeg} ${cx} ${cy})`}
+              />
+              <circle
+                cx={cx}
+                cy={cy}
+                r={radius}
+                fill="none"
+                stroke={isRedline ? '#FF3B30' : '#F2F4F8'}
+                strokeWidth="8"
+                strokeDasharray={`${filledLen} ${circumference}`}
+                transform={`rotate(${startAngleDeg} ${cx} ${cy})`}
+              />
+              {Array.from({ length: 9 }).map((_, i) => {
+                const angle = ((startAngleDeg + (i / 8.5) * sweepDeg) * Math.PI) / 180;
+                const x1 = cx + Math.cos(angle) * (radius - 10);
+                const y1 = cy + Math.sin(angle) * (radius - 10);
+                const x2 = cx + Math.cos(angle) * (radius - 4);
+                const y2 = cy + Math.sin(angle) * (radius - 4);
+                const hot = i >= 8;
+                return (
+                  <line
+                    key={i}
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={hot ? '#FF3B30' : 'rgba(242,244,248,0.55)'}
+                    strokeWidth={hot ? 2 : 1.3}
+                  />
+                );
+              })}
+            </svg>
+
+            <div className="absolute inset-0 flex flex-col items-center justify-center pt-3">
+              <div className={`w-10 h-1 mb-1 ${isRedline ? 'bg-[#FF3B30]' : 'bg-white/10'}`} />
+              <div
+                data-testid="hud-gear"
+                className="font-display font-bold text-2xl leading-none text-[#FF3B30] tabular-nums"
+              >
+                {formatGear(telemetry.gear)}
+              </div>
+              <div
+                data-testid="hud-speed"
+                className="font-mono font-bold text-3xl leading-none text-[#F2F4F8] tabular-nums mt-1"
+              >
+                {displaySpeed}
+              </div>
+              <div className="text-[10px] font-mono tracking-[0.2em] uppercase text-[#7E8796] mt-0.5">
+                {unitLabel}
+              </div>
+            </div>
+
+            <div className="absolute bottom-0.5 inset-x-0 flex items-center justify-between px-3 text-[10px] font-mono text-[#7E8796] tabular-nums">
+              <span>{Math.round(telemetry.rpm)} RPM</span>
+              <span>{Math.abs(telemetry.lateralG).toFixed(1)}G</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

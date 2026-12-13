@@ -1,0 +1,6 @@
+{
+  "name": "Apex Drift",
+  "description": "A browser-based 3D drifting game with semi-realistic raycast vehicle physics, custom sculpted cars, circuits, 3D garage, and multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

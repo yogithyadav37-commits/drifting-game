@@ -1,0 +1,229 @@
+import { useEffect, useState } from 'react';
+import { ChevronRight, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { ASSET_LEDGER } from '../game/assetLedger';
+import type { DrivingSettings } from '../game/types';
+
+interface TitleOverlayProps {
+  settings: DrivingSettings;
+  onStart: () => void;
+  onUpdateSettings: (partial: Partial<DrivingSettings>) => void;
+}
+
+export function TitleOverlay({ settings, onStart, onUpdateSettings }: TitleOverlayProps) {
+  const [showLedger, setShowLedger] = useState(false);
+
+  // Enter / Space starts immediately on the Title screen
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (showLedger) {
+        if (e.code === 'Escape') {
+          setShowLedger(false);
+        }
+        return;
+      }
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        onStart();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onStart, showLedger]);
+
+  return (
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-6 md:p-10">
+      {/* Subtle left-side dark vignette scrim for typography contrast without covering the car */}
+      <div
+        className="fixed inset-y-0 left-0 w-full md:w-[46%] pointer-events-none"
+        style={{
+          background:
+            'linear-gradient(90deg, rgba(10,11,14,0.88) 0%, rgba(10,11,14,0.58) 62%, rgba(10,11,14,0) 100%)',
+        }}
+      />
+
+      {/* Top-left subtle chassis readout */}
+      <div className="relative z-10 flex items-center justify-between">
+        <div className="flex items-center gap-3 text-[11px] font-mono tracking-[0.22em] uppercase text-[#7E8796]">
+          <span className="inline-block w-2 h-2 bg-[#FF3B30]" />
+          <span>PHASE 01 // DRIFT PHYSICS PROVING GROUND</span>
+        </div>
+      </div>
+
+      {/* Left-third negative-space title lockup & primary start CTA */}
+      <div className="relative z-10 max-w-md my-auto pointer-events-auto">
+        {/* Bespoke inline SVG Motorsport Wordmark Emblem */}
+        <svg
+          viewBox="0 0 420 112"
+          className="w-[300px] sm:w-[360px] h-auto mb-5"
+          role="img"
+          aria-label="Apex Drift"
+        >
+          {/* Signal Vermilion motorsport apex chevron mark */}
+          <polygon points="0,18 28,18 12,94 0,94" fill="#FF3B30" />
+          <polygon points="36,18 50,18 34,94 20,94" fill="#FF3B30" fillOpacity="0.45" />
+          {/* Sharp geometric wordmark */}
+          <text
+            x="64"
+            y="60"
+            fill="#F2F4F8"
+            fontFamily="Chakra Petch, sans-serif"
+            fontWeight="700"
+            fontStyle="italic"
+            fontSize="54"
+            letterSpacing="4"
+          >
+            APEX
+          </text>
+          <text
+            x="64"
+            y="98"
+            fill="#FF3B30"
+            fontFamily="Chakra Petch, sans-serif"
+            fontWeight="700"
+            fontStyle="italic"
+            fontSize="36"
+            letterSpacing="12"
+          >
+            DRIFT
+          </text>
+          <rect x="64" y="106" width="220" height="2" fill="#F2F4F8" fillOpacity="0.22" />
+        </svg>
+
+        <div className="mb-7 space-y-1">
+          <p className="font-display text-sm tracking-[0.18em] uppercase text-[#F2F4F8]">
+            KURODA RS-7 · DRIFT PRO SPEC
+          </p>
+          <p className="font-mono text-xs text-[#7E8796] tabular-nums">
+            1,280 KG · 425 NM RWD · 6-SPEED · ARENA + 1.35 KM CIRCUIT
+          </p>
+        </div>
+
+        {/* Primary CTA */}
+        <div className="flex flex-col gap-3 max-w-xs">
+          <button
+            type="button"
+            data-start="true"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onStart();
+            }}
+            className="group flex items-center justify-between px-6 py-4 bg-[#FF3B30] hover:bg-[#ff5147] active:translate-y-[1px] text-[#0A0B0E] font-display font-bold text-base tracking-[0.18em] uppercase transition-transform duration-150 cursor-pointer"
+          >
+            <span>START DRIVE</span>
+            <ChevronRight className="w-5 h-5 transition-transform duration-150 group-hover:translate-x-1" />
+          </button>
+
+          {/* Compact Handling Pre-Check Toggles */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({ countersteerAssist: !settings.countersteerAssist })
+              }
+              className="flex items-center justify-between px-3 py-2.5 bg-[#13161C]/90 hover:bg-[#1B2028] border border-white/12 text-left cursor-pointer"
+            >
+              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#7E8796]">
+                COUNTERSTEER
+              </span>
+              <span
+                className={`text-xs font-mono font-bold ${
+                  settings.countersteerAssist ? 'text-[#FF3B30]' : 'text-[#F2F4F8]'
+                }`}
+              >
+                {settings.countersteerAssist ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({
+                  transmission: settings.transmission === 'auto' ? 'manual' : 'auto',
+                })
+              }
+              className="flex items-center justify-between px-3 py-2.5 bg-[#13161C]/90 hover:bg-[#1B2028] border border-white/12 text-left cursor-pointer"
+            >
+              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#7E8796]">
+                GEARBOX
+              </span>
+              <span className="text-xs font-mono font-bold text-[#F2F4F8] uppercase">
+                {settings.transmission}
+              </span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowLedger(true)}
+            className="flex items-center gap-2 px-3 py-2 text-[11px] font-mono uppercase tracking-[0.16em] text-[#7E8796] hover:text-[#F2F4F8] transition-colors cursor-pointer w-fit"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-[#FF3B30]" />
+            <span>Asset Sources & Licences</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Single flat borderless bottom control-hint bar */}
+      <div className="relative z-10 flex items-center justify-between text-[11px] font-mono tracking-[0.12em] uppercase text-[#B8C0CE] hud-text-shadow">
+        <span>
+          WASD / Arrows Drive · Space Handbrake · Shift Clutch Kick · Q/E Gear · C Camera · R Reset · Esc Pause
+        </span>
+        <span className="hidden md:inline-flex items-center gap-1.5 text-[#7E8796]">
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          Keyboard & Gamepad Ready
+        </span>
+      </div>
+
+      {/* Asset Source & Licence Ledger Modal */}
+      {showLedger && (
+        <div className="fixed inset-0 z-40 pointer-events-auto bg-[#0A0B0E]/90 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-[#13161C] border border-white/15 p-6 max-h-[82vh] flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-white/10">
+              <div>
+                <h2 className="font-display text-lg font-bold tracking-[0.14em] uppercase text-[#F2F4F8]">
+                  Asset Sources & Licences
+                </h2>
+                <p className="font-mono text-[11px] text-[#7E8796] mt-0.5">
+                  PHASE 01 LEDGER — ZERO EXTERNAL UNVERIFIED ASSETS
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close asset ledger"
+                onClick={() => setShowLedger(false)}
+                className="p-2 text-[#7E8796] hover:text-[#F2F4F8] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto mt-4 space-y-2.5 pr-1">
+              {ASSET_LEDGER.map((entry) => (
+                <div
+                  key={entry.asset}
+                  className="p-3 bg-[#0A0B0E] border border-white/8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                >
+                  <div>
+                    <div className="text-xs font-medium text-[#F2F4F8]">{entry.asset}</div>
+                    <div className="text-[11px] font-mono text-[#7E8796] mt-0.5">
+                      {entry.source}
+                    </div>
+                  </div>
+                  <div className="shrink-0 flex items-center gap-2">
+                    <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-[#1B2028] text-[#B8C0CE]">
+                      {entry.category}
+                    </span>
+                    <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-[#FF3B30]/15 text-[#FF3B30]">
+                      {entry.licence}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

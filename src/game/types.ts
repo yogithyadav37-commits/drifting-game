@@ -1,0 +1,173 @@
+export type GameScreenState = 'title' | 'playing' | 'paused' | 'gameover';
+
+export type TransmissionMode = 'auto' | 'manual';
+
+export type CameraMode = 'drift' | 'chase' | 'hood' | 'orbit';
+
+export type SpeedUnit = 'kmh' | 'mph';
+
+export type SpawnZone = 'arena' | 'circuit';
+
+export interface CarPhysicsSpec {
+  id: string;
+  name: string;
+  classLabel: 'Street' | 'Sport' | 'Drift Pro' | 'Apex GT';
+  massKg: number;
+  wheelbaseM: number;
+  trackWidthM: number;
+  cgHeightM: number;
+  wheelRadiusM: number;
+  suspensionRestM: number;
+  suspensionStiffness: number;
+  suspensionDamping: number;
+  maxSteerRad: number;
+  maxEngineTorqueNm: number;
+  maxRpm: number;
+  idleRpm: number;
+  redlineRpm: number;
+  gearRatios: number[];
+  finalDrive: number;
+  brakeForceN: number;
+  handbrakeRearGripScale: number;
+  frontGripPeak: number;
+  rearGripPeak: number;
+  driftSlipBias: number;
+  topSpeedKmh: number;
+  dragCoeff: number;
+  downforceCoeff: number;
+}
+
+export interface DrivingSettings {
+  countersteerAssist: boolean;
+  transmission: TransmissionMode;
+  cameraMode: CameraMode;
+  speedUnit: SpeedUnit;
+  steerSensitivity: number;
+  audioMuted?: boolean;
+}
+
+export interface ControlInput {
+  throttle: number; // 0..1
+  brake: number; // 0..1
+  steer: number; // -1 (left) .. +1 (right)
+  handbrake: boolean;
+  clutchKick: boolean;
+  shiftUpJustPressed: boolean;
+  shiftDownJustPressed: boolean;
+  clutchKickJustPressed: boolean;
+  resetJustPressed: boolean;
+  cameraJustPressed: boolean;
+  pauseJustPressed: boolean;
+  assistToggleJustPressed: boolean;
+  source: 'keyboard' | 'gamepad';
+}
+
+export interface WheelTelemetry {
+  id: 'fl' | 'fr' | 'rl' | 'rr';
+  grounded: boolean;
+  compression: number; // 0..1
+  steerAngle: number;
+  spinAngle: number;
+  slipAngleRad: number;
+  slipRatio: number;
+  normalLoadN: number;
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+}
+
+export type DriftFeedbackEvent = 'none' | 'banked' | 'wall_hit';
+
+export interface DriftScoreState {
+  isDrifting: boolean;
+  currentScore: number;
+  totalScore: number;
+  bestSingleDrift: number;
+  comboMultiplier: number; // 1..5
+  comboProgress: number; // 0..1 toward next tier
+  driftDurationSec: number;
+  graceTimerSec: number;
+  slipAngleDeg: number;
+  lastEvent: DriftFeedbackEvent;
+  lastEventPoints: number;
+  lastEventTimerSec: number;
+  driftZoneMultiplier: number;
+  activeZoneTag: 'none' | 'clipping' | 'underpass' | 'airtime';
+}
+
+export interface VehicleTelemetry {
+  speedKmh: number;
+  speedMps: number;
+  rpm: number;
+  redlineRpm: number;
+  maxRpm: number;
+  gear: number; // -1 = R, 0 = N, 1..6
+  isShifting: boolean;
+  shiftDirection: -1 | 0 | 1;
+  revLimiterActive: boolean;
+  throttle: number;
+  brake: number;
+  handbrake: boolean;
+  clutchKickActive: boolean;
+  steerInput: number;
+  assistedSteerRad: number;
+  slipAngleDeg: number;
+  yawRateRad: number;
+  lateralG: number;
+  longitudinalG: number;
+  posX: number;
+  posY: number;
+  posZ: number;
+  velX: number;
+  velZ: number;
+  headingRad: number;
+  isCounterSteering: boolean;
+  isAirborne: boolean;
+  wallImpactStrength: number;
+  inputSource: 'keyboard' | 'gamepad';
+  activeZone: SpawnZone;
+  lapCount: number;
+  currentLapSec: number;
+  bestLapSec: number | null;
+  drift: DriftScoreState;
+  wheels: WheelTelemetry[];
+}
+
+export interface MinimapSegment {
+  points: Array<[number, number]>;
+  closed?: boolean;
+  kind: 'boundary' | 'lane' | 'clipping_zone' | 'circuit_road';
+}
+
+export interface UnderpassZone {
+  x: number;
+  z: number;
+  rotY: number;
+  halfWidth: number;
+  halfDepth: number;
+  label: string;
+}
+
+export interface RampMapMarker {
+  x: number;
+  z: number;
+  width: number;
+  length: number;
+  rotY: number;
+}
+
+export interface ArenaMapData {
+  radiusM: number;
+  segments: MinimapSegment[];
+  clippingZones: Array<{ x: number; z: number; radius: number; label: string }>;
+  underpassZones: UnderpassZone[];
+  ramps: RampMapMarker[];
+}
+
+export interface AssetLedgerEntry {
+  asset: string;
+  category: '3D Model' | 'Texture' | 'Physics / Engine' | 'Audio' | 'Typography' | 'UI Icons';
+  source: string;
+  licence: string;
+  phase: number;
+}
