@@ -1,5 +1,6 @@
 import {
   Camera,
+  Ghost,
   MapPin,
   Moon,
   Pause,
@@ -12,6 +13,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { TIME_OF_DAY_PRESETS } from '../game/graphicsPresets';
+import { TRACK_CATALOG } from '../game/trackCatalog';
 import type { ArenaMapData, DrivingSettings, SpawnZone, VehicleTelemetry } from '../game/types';
 
 interface DrivingHudProps {
@@ -25,6 +27,7 @@ interface DrivingHudProps {
   onCycleTimeOfDay: () => void;
   onToggleAssist: () => void;
   onTeleportZone: (zone: SpawnZone) => void;
+  onToggleGhost?: () => void;
   onToggleMute: () => void;
 }
 
@@ -53,6 +56,7 @@ export function DrivingHud({
   onCycleTimeOfDay,
   onToggleAssist,
   onTeleportZone,
+  onToggleGhost,
   onToggleMute,
 }: DrivingHudProps) {
   const displaySpeed =
@@ -110,7 +114,11 @@ export function DrivingHud({
   const toMapX = (wx: number) => mapSize / 2 + wx * mapScale;
   const toMapY = (wz: number) => mapSize / 2 + wz * mapScale;
   const carHeadingDeg = (telemetry.headingRad * 180) / Math.PI;
+  const ghostHeadingDeg = (telemetry.ghostHeadingRad * 180) / Math.PI;
   const nextZone: SpawnZone = telemetry.activeZone === 'circuit' ? 'arena' : 'circuit';
+  const activeTrackDef = TRACK_CATALOG[telemetry.trackId] ?? TRACK_CATALOG.free_roam;
+  const isThemedCircuit = telemetry.trackId !== 'free_roam';
+  const isTimeTrial = telemetry.sessionMode === 'time_trial' && isThemedCircuit;
   const { damage } = telemetry;
   const repairProgress = telemetry.repairProgress ?? 0;
   const isRepairing = repairProgress > 0.005;
@@ -210,6 +218,39 @@ export function DrivingHud({
                 </g>
               ))}
 
+              {/* Circuit Checkpoints */}
+              {mapData?.checkpoints?.map((cp) => {
+                const cleared = !cp.isStartFinish && cp.index <= telemetry.checkpointIndex;
+                return (
+                  <circle
+                    key={`cp-${cp.index}`}
+                    cx={toMapX(cp.x)}
+                    cy={toMapY(cp.z)}
+                    r={cp.isStartFinish ? 3.5 : 2.3}
+                    fill={cp.isStartFinish ? '#F2F4F8' : cleared ? '#22C55E' : '#38BDF8'}
+                    stroke="#0A0B0E"
+                    strokeWidth="0.9"
+                  />
+                );
+              })}
+
+              {/* Translucent Cyan Ghost Car Directional Marker */}
+              {telemetry.ghostActive &&
+                telemetry.ghostPosX !== null &&
+                telemetry.ghostPosZ !== null && (
+                  <g
+                    transform={`translate(${toMapX(telemetry.ghostPosX).toFixed(1)}, ${toMapY(telemetry.ghostPosZ).toFixed(1)}) rotate(${ghostHeadingDeg.toFixed(1)})`}
+                  >
+                    <polygon
+                      points="0,-5 3.6,4 0,2 -3.6,4"
+                      fill="#38BDF8"
+                      fillOpacity="0.88"
+                      stroke="#E0F2FE"
+                      strokeWidth="0.75"
+                    />
+                  </g>
+                )}
+
               {/* Player directional chevron */}
               <g
                 transform={`translate(${toMapX(telemetry.posX).toFixed(1)}, ${toMapY(telemetry.posZ).toFixed(1)}) rotate(${carHeadingDeg.toFixed(1)})`}
@@ -219,38 +260,96 @@ export function DrivingHud({
             </svg>
             <div
               data-testid="hud-active-zone"
-              className="absolute bottom-1 left-1.5 text-[9px] font-mono uppercase tracking-[0.16em] text-[#B8C0CE]"
+              className="absolute bottom-1 left-1.5 text-[9px] font-mono uppercase tracking-[0.14em] text-[#B8C0CE]"
             >
-              {telemetry.activeZone === 'circuit' ? 'CIRCUIT' : 'ARENA'}
+              {isThemedCircuit
+                ? activeTrackDef.shortName
+                : telemetry.activeZone === 'circuit'
+                  ? 'CIRCUIT'
+                  : 'ARENA'}
             </div>
           </div>
 
           <div className="flex flex-col gap-2">
-            <div className="bg-[#0A0B0E]/82 border border-white/12 px-3.5 py-2.5 min-w-[146px]">
-              <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#7E8796]">
-                TOTAL DRIFT
-              </div>
+            {isTimeTrial ? (
               <div
-                data-testid="hud-total-score"
-                className="font-mono font-bold text-xl text-[#F2F4F8] tabular-nums leading-tight mt-0.5"
+                data-testid="hud-timetrial-card"
+                className="bg-[#0A0B0E]/86 border border-[#38BDF8]/40 px-3.5 py-2.5 min-w-[168px]"
               >
-                {Math.round(drift.totalScore).toLocaleString()}
-              </div>
-              <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1.5 pt-1.5 border-t border-white/10">
-                <span>BEST</span>
-                <span className="text-[#F2F4F8] tabular-nums">
-                  {Math.round(drift.bestSingleDrift).toLocaleString()}
-                </span>
-              </div>
-              {telemetry.activeZone === 'circuit' && (
-                <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1 pt-1 border-t border-white/10">
-                  <span>LAP {telemetry.lapCount + 1}</span>
-                  <span data-testid="hud-lap-time" className="text-[#FF3B30] tabular-nums">
-                    {formatLapTime(telemetry.currentLapSec)}
+                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.16em]">
+                  <span className="text-[#38BDF8] font-bold">TIME TRIAL</span>
+                  <span className="text-[#B8C0CE] tabular-nums">
+                    CP {telemetry.checkpointIndex}/{Math.max(1, telemetry.totalCheckpoints)}
                   </span>
                 </div>
-              )}
-            </div>
+                <div
+                  data-testid="hud-lap-time"
+                  className="font-mono font-bold text-2xl text-[#F2F4F8] tabular-nums leading-tight mt-0.5"
+                >
+                  {formatLapTime(telemetry.currentLapSec)}
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1.5 pt-1.5 border-t border-white/10">
+                  <span>{telemetry.ghostIsPar ? 'PAR GHOST' : 'PB GHOST'}</span>
+                  <span
+                    data-testid="hud-ghost-delta"
+                    className={`font-bold tabular-nums ${
+                      telemetry.ghostDeltaSec === null
+                        ? 'text-[#7E8796]'
+                        : telemetry.ghostDeltaSec <= 0
+                          ? 'text-[#22C55E]'
+                          : 'text-[#FF3B30]'
+                    }`}
+                  >
+                    {telemetry.ghostDeltaSec === null
+                      ? '--.-s'
+                      : `${telemetry.ghostDeltaSec > 0 ? '+' : ''}${telemetry.ghostDeltaSec.toFixed(2)}s`}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1 pt-1 border-t border-white/10">
+                  <span>BEST LAP</span>
+                  <span className="text-[#F2F4F8] tabular-nums">
+                    {telemetry.bestLapSec !== null
+                      ? formatLapTime(telemetry.bestLapSec)
+                      : `PAR ${formatLapTime(activeTrackDef.parLapSec)}`}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1 pt-1 border-t border-white/10">
+                  <span>DRIFT PTS</span>
+                  <span data-testid="hud-total-score" className="text-[#B8C0CE] tabular-nums">
+                    {Math.round(drift.totalScore).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-[#0A0B0E]/82 border border-white/12 px-3.5 py-2.5 min-w-[154px]">
+                <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#7E8796]">
+                  TOTAL DRIFT
+                </div>
+                <div
+                  data-testid="hud-total-score"
+                  className="font-mono font-bold text-xl text-[#F2F4F8] tabular-nums leading-tight mt-0.5"
+                >
+                  {Math.round(drift.totalScore).toLocaleString()}
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1.5 pt-1.5 border-t border-white/10">
+                  <span>BEST</span>
+                  <span className="text-[#F2F4F8] tabular-nums">
+                    {Math.round(drift.bestSingleDrift).toLocaleString()}
+                  </span>
+                </div>
+                {(telemetry.activeZone === 'circuit' || isThemedCircuit) && (
+                  <div className="flex items-center justify-between text-[10px] font-mono text-[#7E8796] mt-1 pt-1 border-t border-white/10">
+                    <span>
+                      LAP {telemetry.lapCount + 1}
+                      {isThemedCircuit ? ` · CP ${telemetry.checkpointIndex}/${telemetry.totalCheckpoints}` : ''}
+                    </span>
+                    <span data-testid="hud-lap-time" className="text-[#FF3B30] tabular-nums">
+                      {formatLapTime(telemetry.currentLapSec)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {showDamageCard && (
               <div
@@ -459,31 +558,53 @@ export function DrivingHud({
           )}
         </div>
 
-        {/* Top-Right: Compact Utility Buttons (Circuit/Arena Switcher, Audio, Camera, Assist, Reset, Pause) */}
+        {/* Top-Right: Compact Utility Buttons (Zone/Ghost, Lighting, Audio, Camera, Assist, Reset, Pause) */}
         <div className="flex items-center gap-1.5 pointer-events-auto">
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="hud-zone-switch"
-            aria-label={
-              nextZone === 'circuit'
-                ? 'Teleport to Outer Drift Circuit'
-                : 'Return to Central Arena'
-            }
-            title={
-              nextZone === 'circuit'
-                ? 'Jump straight to Outer Drift Circuit'
-                : 'Return to Central Stunt Arena'
-            }
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onTeleportZone(nextZone);
-            }}
-            className="h-9 px-2.5 bg-[#0A0B0E]/86 hover:bg-[#1B2028] border border-[#FF3B30]/75 flex items-center gap-1.5 text-[11px] font-mono uppercase text-[#F2F4F8] cursor-pointer"
-          >
-            <MapPin className="w-3.5 h-3.5 text-[#FF3B30]" />
-            <span>{nextZone === 'circuit' ? 'CIRCUIT' : 'ARENA'}</span>
-          </button>
+          {isThemedCircuit ? (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-ghost-toggle"
+              aria-label={settings.ghostEnabled ? 'Hide Time Trial Ghost' : 'Show Time Trial Ghost'}
+              title="Toggle Holographic Pace Ghost"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleGhost?.();
+              }}
+              className={`h-9 px-2.5 bg-[#0A0B0E]/86 hover:bg-[#1B2028] border flex items-center gap-1.5 text-[11px] font-mono uppercase cursor-pointer ${
+                settings.ghostEnabled
+                  ? 'border-[#38BDF8]/80 text-[#F2F4F8]'
+                  : 'border-white/12 text-[#7E8796]'
+              }`}
+            >
+              <Ghost className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <span>GHOST {settings.ghostEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-zone-switch"
+              aria-label={
+                nextZone === 'circuit'
+                  ? 'Teleport to Outer Drift Circuit'
+                  : 'Return to Central Arena'
+              }
+              title={
+                nextZone === 'circuit'
+                  ? 'Jump straight to Outer Drift Circuit'
+                  : 'Return to Central Stunt Arena'
+              }
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onTeleportZone(nextZone);
+              }}
+              className="h-9 px-2.5 bg-[#0A0B0E]/86 hover:bg-[#1B2028] border border-[#FF3B30]/75 flex items-center gap-1.5 text-[11px] font-mono uppercase text-[#F2F4F8] cursor-pointer"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#FF3B30]" />
+              <span>{nextZone === 'circuit' ? 'CIRCUIT' : 'ARENA'}</span>
+            </button>
+          )}
 
           <button
             type="button"

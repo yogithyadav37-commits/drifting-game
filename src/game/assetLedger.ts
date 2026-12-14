@@ -85,4 +85,25 @@ export const ASSET_LEDGER: AssetLedgerEntry[] = [
     licence: 'CC0 / Project Original',
     phase: 2,
   },
+  {
+    asset: '5 Spline-Generated Themed Circuits (Shuto Bay City Night, Haruna Mountain Pass, Yokohama Harbor Docks, Red Rock Desert Canyon, Hokkaido Frost Circuit) with Instanced 3D Landmarks, Apex Kerbs & Checkpoint Arches',
+    category: '3D Model',
+    source: 'Original in-project Catmull-Rom spline builder & InstancedMesh biome kit (trackCatalog + trackBuilder)',
+    licence: 'CC0 / Project Original',
+    phase: 3,
+  },
+  {
+    asset: 'Per-Biome Matte Road, Shoulder & Terrain Albedo/Bump Maps (Highway Asphalt, Touge Tarmac, Port Concrete, Dusty Canyon Asphalt, Packed Snow)',
+    category: 'Texture',
+    source: 'Procedural HTML5 Canvas2D CanvasTexture generated at runtime (trackBuilder)',
+    licence: 'CC0 / Project Original',
+    phase: 3,
+  },
+  {
+    asset: 'Time Trial 15 Hz Ghost Replay Recorder, Local PB Persistence, Built-In Par Pace Ghost & Translucent 3D Holographic Ghost Car Playback',
+    category: 'Physics / Engine',
+    source: 'Original in-project TypeScript ghost interpolation & Three.js holographic rig (ghostReplay + trackBuilder)',
+    licence: 'CC0 / Project Original',
+    phase: 3,
+  },
 ];

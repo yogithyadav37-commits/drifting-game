@@ -8,6 +8,7 @@ import {
   TIME_OF_DAY_ORDER,
   TIME_OF_DAY_PRESETS,
 } from '../game/graphicsPresets';
+import { TRACK_CATALOG, TRACK_ORDER } from '../game/trackCatalog';
 import type { CameraMode, DrivingSettings, VehicleTelemetry } from '../game/types';
 
 interface PauseModalProps {
@@ -65,6 +66,8 @@ export function PauseModal({
   const [ledgerExpanded, setLedgerExpanded] = useState(false);
   const lowPreset = settings.graphicsQuality === 'low';
   const activeCar = CAR_REPLICA_PROFILES[settings.carModel] ?? CAR_REPLICA_PROFILES.r34;
+  const activeTrack = TRACK_CATALOG[settings.trackId] ?? TRACK_CATALOG.free_roam;
+  const isCircuit = settings.trackId !== 'free_roam';
 
   return (
     <div
@@ -77,10 +80,10 @@ export function PauseModal({
         <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
           <div>
             <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#FF3B30]">
-              SESSION PAUSED
+              SESSION PAUSED · {activeTrack.surface.label}
             </div>
             <h2 className="font-display text-2xl font-bold tracking-[0.12em] uppercase text-[#F2F4F8] mt-0.5">
-              {activeCar.displayName} · {telemetry.activeZone === 'circuit' ? 'OUTER CIRCUIT' : 'PAD 01'}
+              {activeCar.displayName} · {activeTrack.shortName}
             </h2>
           </div>
           <div className="text-right">
@@ -91,6 +94,69 @@ export function PauseModal({
               {Math.round(telemetry.drift.totalScore).toLocaleString()}
             </div>
           </div>
+        </div>
+
+        {/* Circuit & Mode Switching */}
+        <div className="mt-4 space-y-2">
+          <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#7E8796]">
+            CIRCUIT & SESSION MODE
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {TRACK_ORDER.map((trackId) => (
+              <button
+                key={trackId}
+                type="button"
+                data-testid={`pause-track-${trackId}`}
+                onClick={() => onUpdateSettings({ trackId })}
+                className={`px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] cursor-pointer ${
+                  settings.trackId === trackId
+                    ? 'bg-[#FF3B30] text-[#0A0B0E] font-bold'
+                    : 'bg-[#0A0B0E] border border-white/10 text-[#B8C0CE] hover:text-[#F2F4F8]'
+                }`}
+              >
+                {TRACK_CATALOG[trackId].shortName}
+              </button>
+            ))}
+          </div>
+
+          {isCircuit && (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex items-center justify-between bg-[#0A0B0E] border border-white/10 px-3 py-2">
+                <div className="text-xs font-medium text-[#F2F4F8]">Mode</div>
+                <button
+                  type="button"
+                  data-testid="pause-mode-toggle"
+                  onClick={() =>
+                    onUpdateSettings({
+                      sessionMode: settings.sessionMode === 'time_trial' ? 'drift' : 'time_trial',
+                    })
+                  }
+                  className={`px-2.5 py-1 font-mono text-[11px] font-bold uppercase cursor-pointer ${
+                    settings.sessionMode === 'time_trial'
+                      ? 'bg-[#38BDF8] text-[#0A0B0E]'
+                      : 'bg-[#1B2028] text-[#F2F4F8]'
+                  }`}
+                >
+                  {settings.sessionMode === 'time_trial' ? 'TIME TRIAL' : 'DRIFT'}
+                </button>
+              </div>
+              <div className="flex items-center justify-between bg-[#0A0B0E] border border-white/10 px-3 py-2">
+                <div className="text-xs font-medium text-[#F2F4F8]">Pace Ghost</div>
+                <button
+                  type="button"
+                  data-testid="pause-ghost-toggle"
+                  onClick={() => onUpdateSettings({ ghostEnabled: !settings.ghostEnabled })}
+                  className={`px-2.5 py-1 font-mono text-[11px] font-bold uppercase cursor-pointer ${
+                    settings.ghostEnabled
+                      ? 'bg-[#38BDF8] text-[#0A0B0E]'
+                      : 'bg-[#1B2028] text-[#B8C0CE]'
+                  }`}
+                >
+                  {settings.ghostEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Replica Car, Graphics, Lighting & Post-Processing */}

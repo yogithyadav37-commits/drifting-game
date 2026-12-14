@@ -19,6 +19,12 @@ import {
   createInitialDamageState,
   type DamageApplyResult,
 } from './damageModel';
+import {
+  createInitialLapProgress,
+  stepCircuitLapProgress,
+  type LapProgressState,
+} from './ghostReplay';
+import type { GeneratedTrackGeometry } from './trackCatalog';
 import type {
   ArenaMapData,
   CarDamageState,
@@ -27,7 +33,9 @@ import type {
   DestructiblePropKind,
   DestructiblePropSpec,
   DrivingSettings,
+  SessionMode,
   SpawnZone,
+  TrackId,
   VehicleTelemetry,
   WheelTelemetry,
 } from './types';
@@ -128,16 +136,48 @@ export class RapierVehicleWorld {
   private prevWorldX = 0;
   private lapCount = 0;
   private currentLapSec = 0;
+  private lastLapSec: number | null = null;
   private bestLapSec: number | null = null;
   private circuitCheckpointSouth = false;
+  private circuitTrackGeo: GeneratedTrackGeometry | null = null;
+  private lapProgress: LapProgressState = createInitialLapProgress(0);
+  private surfaceGripScale = 1.0;
+  private rollingDragScale = 1.0;
+  private activeTrackId: TrackId = 'free_roam';
+  private activeSessionMode: SessionMode = 'free_roam';
 
   public lastDamageResult: DamageApplyResult | null = null;
   public lastPropSmashEvent: PropSmashEvent | null = null;
+  public lapJustCompleted = false;
+  public lapJustCompletedIsBest = false;
   public readonly telemetry: VehicleTelemetry;
 
-  constructor(arenaData: ArenaMapData, spec: CarPhysicsSpec = HERO_CAR_SPEC) {
+  constructor(
+    arenaData: ArenaMapData,
+    spec: CarPhysicsSpec = HERO_CAR_SPEC,
+    options?: {
+      trackGeo?: GeneratedTrackGeometry | null;
+      trackId?: TrackId;
+      sessionMode?: SessionMode;
+    }
+  ) {
     this.spec = spec;
     this.arenaData = arenaData;
+    this.circuitTrackGeo = options?.trackGeo ?? null;
+    this.activeTrackId = options?.trackId ?? (this.circuitTrackGeo ? this.circuitTrackGeo.definition.id : 'free_roam');
+    this.activeSessionMode = options?.sessionMode ?? (this.circuitTrackGeo ? 'drift' : 'free_roam');
+    this.surfaceGripScale = this.circuitTrackGeo?.definition.surface.gripScale ?? 1.0;
+    this.rollingDragScale = this.circuitTrackGeo?.definition.surface.rollingDragScale ?? 1.0;
+    if (this.circuitTrackGeo) {
+      this.spawnPos.set(
+        this.circuitTrackGeo.spawnPos.x,
+        this.circuitTrackGeo.spawnPos.y,
+        this.circuitTrackGeo.spawnPos.z
+      );
+      this.spawnHeading = this.circuitTrackGeo.spawnHeading;
+      this.activeSpawnZone = 'circuit';
+      this.lapProgress = createInitialLapProgress(this.circuitTrackGeo.checkpoints.length);
+    }
     this.drivetrain = createInitialDrivetrain(spec);
 
     const halfTrack = spec.trackWidthM * 0.5;
@@ -180,10 +220,21 @@ export class RapierVehicleWorld {
       isAirborne: false,
       wallImpactStrength: 0,
       inputSource: 'keyboard',
-      activeZone: 'arena',
+      activeZone: this.activeSpawnZone,
+      trackId: this.activeTrackId,
+      sessionMode: this.activeSessionMode,
       lapCount: 0,
       currentLapSec: 0,
+      lastLapSec: null,
       bestLapSec: null,
+      checkpointIndex: 0,
+      totalCheckpoints: this.circuitTrackGeo?.checkpoints.length ?? 0,
+      ghostDeltaSec: null,
+      ghostActive: false,
+      ghostIsPar: false,
+      ghostPosX: null,
+      ghostPosZ: null,
+      ghostHeadingRad: 0,
       drift: this.driftState,
       damage: this.damageState,
       repairProgress: 0,
@@ -381,20 +432,40 @@ export class RapierVehicleWorld {
     }
   }
 
+  public setSessionMode(mode: SessionMode): void {
+    this.activeSessionMode = mode;
+    this.telemetry.sessionMode = mode;
+  }
+
+  public setInitialBestLap(bestLapSec: number | null): void {
+    this.bestLapSec = bestLapSec;
+    this.lapProgress.bestLapSec = bestLapSec;
+    this.telemetry.bestLapSec = bestLapSec;
+  }
+
   public resetCar(preserveTotalScore = true, targetZone?: SpawnZone): void {
     if (!this.chassisBody) return;
-    if (targetZone) {
-      this.activeSpawnZone = targetZone;
-    }
-
-    if (this.activeSpawnZone === 'circuit') {
-      // Spawn cleanly 28m before Outer Circuit Start/Finish Gantry facing East (+X -> rotY = -PI/2)
-      this.spawnPos.set(-28, 0.58, -142);
-      this.spawnHeading = -Math.PI / 2;
+    if (this.circuitTrackGeo) {
+      this.activeSpawnZone = 'circuit';
+      this.spawnPos.set(
+        this.circuitTrackGeo.spawnPos.x,
+        this.circuitTrackGeo.spawnPos.y,
+        this.circuitTrackGeo.spawnPos.z
+      );
+      this.spawnHeading = this.circuitTrackGeo.spawnHeading;
     } else {
-      // Spawn on Central Arena Start Grid facing North (-Z) toward Container #1 & North Circuit Gate
-      this.spawnPos.set(0, 0.58, 34);
-      this.spawnHeading = 0;
+      if (targetZone) {
+        this.activeSpawnZone = targetZone;
+      }
+      if (this.activeSpawnZone === 'circuit') {
+        // Spawn cleanly 28m before Outer Circuit Start/Finish Gantry facing East (+X -> rotY = -PI/2)
+        this.spawnPos.set(-28, 0.58, -142);
+        this.spawnHeading = -Math.PI / 2;
+      } else {
+        // Spawn on Central Arena Start Grid facing North (-Z) toward Container #1 & North Circuit Gate
+        this.spawnPos.set(0, 0.58, 34);
+        this.spawnHeading = 0;
+      }
     }
 
     const halfAngle = this.spawnHeading * 0.5;
@@ -419,10 +490,25 @@ export class RapierVehicleWorld {
     this.prevWorldX = this.spawnPos.x;
     this.currentLapSec = 0;
     this.circuitCheckpointSouth = false;
+    this.lapJustCompleted = false;
+    this.lapJustCompletedIsBest = false;
+
+    const savedBestLap = preserveTotalScore ? this.bestLapSec : null;
+    const savedLapCount = preserveTotalScore ? this.lapCount : 0;
+    const savedLastLap = preserveTotalScore ? this.lastLapSec : null;
     if (!preserveTotalScore) {
       this.lapCount = 0;
       this.bestLapSec = null;
+      this.lastLapSec = null;
     }
+    this.lapProgress = createInitialLapProgress(this.circuitTrackGeo?.checkpoints.length ?? 0);
+    this.lapProgress.bestLapSec = savedBestLap;
+    this.lapProgress.lapCount = savedLapCount;
+    this.lapProgress.lastLapSec = savedLastLap;
+    this.lapProgress.prevX = this.spawnPos.x;
+    this.lapProgress.prevZ = this.spawnPos.z;
+    this.lapProgress.hasPrev = true;
+
     _prevLinVel.set(0, 0, 0);
 
     const savedTotal = preserveTotalScore ? this.driftState.totalScore : 0;
@@ -437,13 +523,18 @@ export class RapierVehicleWorld {
     this.telemetry.shiftDirection = 0;
     this.telemetry.revLimiterActive = false;
     this.telemetry.activeZone = this.activeSpawnZone;
+    this.telemetry.trackId = this.activeTrackId;
+    this.telemetry.sessionMode = this.activeSessionMode;
     this.telemetry.posX = this.spawnPos.x;
     this.telemetry.posY = this.spawnPos.y;
     this.telemetry.posZ = this.spawnPos.z;
     this.telemetry.headingRad = this.spawnHeading;
     this.telemetry.lapCount = this.lapCount;
     this.telemetry.currentLapSec = this.currentLapSec;
+    this.telemetry.lastLapSec = this.lastLapSec;
     this.telemetry.bestLapSec = this.bestLapSec;
+    this.telemetry.checkpointIndex = 0;
+    this.telemetry.totalCheckpoints = this.circuitTrackGeo?.checkpoints.length ?? 0;
 
     for (const w of this.wheels) {
       w.prevCompression = 0.35;
@@ -452,6 +543,11 @@ export class RapierVehicleWorld {
   }
 
   public getChassisPose(outPos: THREE.Vector3, outQuat: THREE.Quaternion): void {
+    if (!this.world || !this.chassisBody) {
+      outPos.copy(this.spawnPos);
+      outQuat.set(0, Math.sin(this.spawnHeading * 0.5), 0, Math.cos(this.spawnHeading * 0.5));
+      return;
+    }
     const t = this.chassisBody.translation();
     const r = this.chassisBody.rotation();
     outPos.set(t.x, t.y, t.z);
@@ -665,7 +761,7 @@ export class RapierVehicleWorld {
           reqLongN += -Math.sign(vLong) * 3200;
         }
 
-        reqLongN += -vLong * 14;
+        reqLongN += -vLong * 14 * this.rollingDragScale;
 
         const dynamicLoadN = loadMap[w.id];
         const tyreForce = computeCombinedTyreForces(
@@ -675,7 +771,7 @@ export class RapierVehicleWorld {
           w.isRear,
           input.handbrake,
           drive.clutchKickBurst,
-          dmgMods.gripScale,
+          dmgMods.gripScale * this.surfaceGripScale,
           input.throttle,
           isCounterSteering
         );
@@ -956,31 +1052,59 @@ export class RapierVehicleWorld {
       isAirborne,
     });
 
-    // Track Arena vs Outer Circuit zone & live Outer Circuit Lap Timer
-    const radialDist = Math.hypot(_pos.x, _pos.z);
-    const activeZone: SpawnZone = radialDist > 96 ? 'circuit' : 'arena';
-    if (activeZone === 'circuit') {
-      if (postSpeed > 1.5 || this.currentLapSec > 0) {
-        this.currentLapSec += dt;
-      }
-      if (_pos.z > 105) {
-        this.circuitCheckpointSouth = true;
-      }
-      // Crossed North Start/Finish line (x=0, z<-105) after hitting South checkpoint!
-      if (
-        this.circuitCheckpointSouth &&
-        _pos.z < -105 &&
-        ((this.prevWorldX < 0 && _pos.x >= 0) || (this.prevWorldX > 0 && _pos.x <= 0))
-      ) {
-        if (this.currentLapSec > 12) {
-          this.lapCount += 1;
-          if (this.bestLapSec === null || this.currentLapSec < this.bestLapSec) {
-            this.bestLapSec = this.currentLapSec;
-          }
+    // Track Arena vs Outer Circuit zone OR strict 6-checkpoint spline circuit lap timer
+    this.lapJustCompleted = false;
+    this.lapJustCompletedIsBest = false;
+    let activeZone: SpawnZone = 'circuit';
+
+    if (this.circuitTrackGeo) {
+      stepCircuitLapProgress(
+        this.lapProgress,
+        this.circuitTrackGeo.checkpoints,
+        _pos.x,
+        _pos.z,
+        postSpeed,
+        dt
+      );
+      this.lapCount = this.lapProgress.lapCount;
+      this.currentLapSec = this.lapProgress.currentLapSec;
+      this.lastLapSec = this.lapProgress.lastLapSec;
+      this.bestLapSec = this.lapProgress.bestLapSec;
+      this.lapJustCompleted = this.lapProgress.lapJustCompleted;
+      this.lapJustCompletedIsBest = this.lapProgress.isNewBestLap;
+      this.telemetry.checkpointIndex = this.lapProgress.checkpointsCleared;
+      this.telemetry.totalCheckpoints = this.lapProgress.totalCheckpoints;
+    } else {
+      const radialDist = Math.hypot(_pos.x, _pos.z);
+      activeZone = radialDist > 96 ? 'circuit' : 'arena';
+      if (activeZone === 'circuit') {
+        if (postSpeed > 1.5 || this.currentLapSec > 0) {
+          this.currentLapSec += dt;
         }
-        this.currentLapSec = 0;
-        this.circuitCheckpointSouth = false;
+        if (_pos.z > 105) {
+          this.circuitCheckpointSouth = true;
+        }
+        // Crossed North Start/Finish line (x=0, z<-105) after hitting South checkpoint!
+        if (
+          this.circuitCheckpointSouth &&
+          _pos.z < -105 &&
+          ((this.prevWorldX < 0 && _pos.x >= 0) || (this.prevWorldX > 0 && _pos.x <= 0))
+        ) {
+          if (this.currentLapSec > 12) {
+            this.lapCount += 1;
+            this.lastLapSec = this.currentLapSec;
+            this.lapJustCompleted = true;
+            if (this.bestLapSec === null || this.currentLapSec < this.bestLapSec) {
+              this.bestLapSec = this.currentLapSec;
+              this.lapJustCompletedIsBest = true;
+            }
+          }
+          this.currentLapSec = 0;
+          this.circuitCheckpointSouth = false;
+        }
       }
+      this.telemetry.checkpointIndex = 0;
+      this.telemetry.totalCheckpoints = 0;
     }
     this.prevWorldX = _pos.x;
 
@@ -1015,8 +1139,11 @@ export class RapierVehicleWorld {
     this.telemetry.wallImpactStrength = this.wallImpactPulse;
     this.telemetry.inputSource = input.source;
     this.telemetry.activeZone = activeZone;
+    this.telemetry.trackId = this.activeTrackId;
+    this.telemetry.sessionMode = this.activeSessionMode;
     this.telemetry.lapCount = this.lapCount;
     this.telemetry.currentLapSec = this.currentLapSec;
+    this.telemetry.lastLapSec = this.lastLapSec;
     this.telemetry.bestLapSec = this.bestLapSec;
     this.telemetry.damage = this.damageState;
     this.telemetry.propsSmashed = this.propsSmashedCount;

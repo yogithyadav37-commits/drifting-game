@@ -23,6 +23,16 @@ export type RendererBackend = 'webgpu' | 'webgl2';
 
 export type CarModelId = 'r34' | 'rx7' | 's15';
 
+export type TrackId =
+  | 'free_roam'
+  | 'city_night'
+  | 'mountain_pass'
+  | 'docks'
+  | 'desert'
+  | 'snow';
+
+export type SessionMode = 'free_roam' | 'drift' | 'time_trial';
+
 export interface CarPhysicsSpec {
   id: string;
   name: string;
@@ -69,6 +79,9 @@ export interface DrivingSettings {
   sfxVolume: number;
   musicVolume: number;
   carModel: CarModelId;
+  trackId: TrackId;
+  sessionMode: SessionMode;
+  ghostEnabled: boolean;
 }
 
 export interface ControlInput {
@@ -190,9 +203,20 @@ export interface VehicleTelemetry {
   wallImpactStrength: number;
   inputSource: 'keyboard' | 'gamepad';
   activeZone: SpawnZone;
+  trackId: TrackId;
+  sessionMode: SessionMode;
   lapCount: number;
   currentLapSec: number;
+  lastLapSec: number | null;
   bestLapSec: number | null;
+  checkpointIndex: number;
+  totalCheckpoints: number;
+  ghostDeltaSec: number | null;
+  ghostActive: boolean;
+  ghostIsPar: boolean;
+  ghostPosX: number | null;
+  ghostPosZ: number | null;
+  ghostHeadingRad: number;
   drift: DriftScoreState;
   damage: CarDamageState;
   repairProgress: number; // 0 = idle, 0.01..1 = active animated repair sweep
@@ -229,6 +253,7 @@ export interface ArenaMapData {
   clippingZones: Array<{ x: number; z: number; radius: number; label: string }>;
   underpassZones: UnderpassZone[];
   ramps: RampMapMarker[];
+  checkpoints?: Array<{ index: number; x: number; z: number; isStartFinish: boolean }>;
 }
 
 export interface AssetLedgerEntry {

@@ -72,33 +72,33 @@ export const CAR_REPLICA_PROFILES: Record<CarModelId, CarReplicaProfile> = {
     headlightStyle: 'r34_xenon',
     taillightStyle: 'r34_quad',
     exhaustStyle: 'single_cannon',
-    // Real R34 GT-R proportions: 4.60m long, 1.88m widebody, tall muscular beltline, crisp 3-box coupe greenhouse
+    // Real R34 GT-R proportions: sleek low-slung widebody stance, athletic sculpted nose & crisp 3-box coupe greenhouse
     zFront: -2.28,
     zRear: 2.22,
-    halfWidthNose: 0.87,
-    halfWidthFrontArch: 0.955,
-    halfWidthWaist: 0.9,
-    halfWidthRearArch: 0.97,
-    halfWidthTail: 0.88,
-    archFlareFront: 0.052,
-    archFlareRear: 0.064,
-    hoodHeightFront: 0.455,
-    hoodHeightCowl: 0.575,
-    hoodPowerBulge: 0.026,
-    beltHeightDoor: 0.6,
-    beltHeightRear: 0.64,
-    tailDeckHeight: 0.625,
-    sideCreaseSharpness: 0.88,
-    frontMouthWidthRatio: 0.62,
-    frontMouthTopY: 0.22,
-    zWsBase: -0.78,
-    zWsTop: -0.18,
-    zRoofRear: 0.82,
-    zRearGlassEnd: 1.54,
-    roofHeightPeak: 1.055,
-    roofHalfWidth: 0.665,
+    halfWidthNose: 0.895,
+    halfWidthFrontArch: 0.965,
+    halfWidthWaist: 0.895,
+    halfWidthRearArch: 0.985,
+    halfWidthTail: 0.9,
+    archFlareFront: 0.056,
+    archFlareRear: 0.072,
+    hoodHeightFront: 0.432,
+    hoodHeightCowl: 0.565,
+    hoodPowerBulge: 0.02,
+    beltHeightDoor: 0.585,
+    beltHeightRear: 0.625,
+    tailDeckHeight: 0.612,
+    sideCreaseSharpness: 0.64,
+    frontMouthWidthRatio: 0.58,
+    frontMouthTopY: 0.215,
+    zWsBase: -0.74,
+    zWsTop: -0.1,
+    zRoofRear: 0.86,
+    zRearGlassEnd: 1.52,
+    roofHeightPeak: 1.015,
+    roofHalfWidth: 0.655,
     cPillarWidthFactor: 0.94,
-    cPillarSailWidth: 0.24,
+    cPillarSailWidth: 0.25,
     doubleBubbleRoof: false,
   },
   rx7: {
@@ -108,8 +108,8 @@ export const CAR_REPLICA_PROFILES: Record<CarModelId, CarReplicaProfile> = {
     badgeText: 'RX-7',
     plateText: 'FD3S-7',
     paintHex: 0xba121c, // Iconic Mazda Vintage Red Pearl
-    paintMetalness: 0.8,
-    paintRoughness: 0.14,
+    paintMetalness: 0.82,
+    paintRoughness: 0.13,
     hoodCarbon: false,
     roofCarbon: false,
     rimHex: 0x586070, // Brushed Satin Gunmetal Forged Deep-Dish
@@ -119,33 +119,33 @@ export const CAR_REPLICA_PROFILES: Record<CarModelId, CarReplicaProfile> = {
     headlightStyle: 'rx7_sleek',
     taillightStyle: 'rx7_bar',
     exhaustStyle: 'single_cannon',
-    // Real FD3S proportions: low sweeping nose, dramatic Coke-bottle waist, voluptuous rear haunches, double-bubble fastback roof
-    zFront: -2.22,
+    // Real FD3S proportions: ultra-low razor-sleek nose, sunken hood between voluptuous curved fenders, Coke-bottle waist & double-bubble fastback
+    zFront: -2.26,
     zRear: 2.12,
-    halfWidthNose: 0.84,
-    halfWidthFrontArch: 0.965,
-    halfWidthWaist: 0.855,
-    halfWidthRearArch: 0.995,
-    halfWidthTail: 0.84,
-    archFlareFront: 0.065,
-    archFlareRear: 0.082,
-    hoodHeightFront: 0.395,
-    hoodHeightCowl: 0.525,
-    hoodPowerBulge: 0.018,
-    beltHeightDoor: 0.545,
-    beltHeightRear: 0.635,
-    tailDeckHeight: 0.56,
-    sideCreaseSharpness: 0.08,
-    frontMouthWidthRatio: 0.66,
-    frontMouthTopY: 0.215,
-    zWsBase: -0.68,
-    zWsTop: -0.06,
-    zRoofRear: 0.64,
-    zRearGlassEnd: 1.64, // Long flowing fastback hatch glass
-    roofHeightPeak: 0.965,
-    roofHalfWidth: 0.59,
-    cPillarWidthFactor: 0.74,
-    cPillarSailWidth: 0.14,
+    halfWidthNose: 0.845,
+    halfWidthFrontArch: 0.975,
+    halfWidthWaist: 0.82,
+    halfWidthRearArch: 1.015,
+    halfWidthTail: 0.855,
+    archFlareFront: 0.072,
+    archFlareRear: 0.095,
+    hoodHeightFront: 0.34,
+    hoodHeightCowl: 0.505,
+    hoodPowerBulge: 0.01,
+    beltHeightDoor: 0.525,
+    beltHeightRear: 0.618,
+    tailDeckHeight: 0.542,
+    sideCreaseSharpness: 0.04,
+    frontMouthWidthRatio: 0.64,
+    frontMouthTopY: 0.195,
+    zWsBase: -0.64,
+    zWsTop: -0.02,
+    zRoofRear: 0.58,
+    zRearGlassEnd: 1.7, // Long flowing FD3S wrap-around fastback glass hatch
+    roofHeightPeak: 0.915,
+    roofHalfWidth: 0.57,
+    cPillarWidthFactor: 0.7,
+    cPillarSailWidth: 0.125,
     doubleBubbleRoof: true,
   },
   s15: {
@@ -156,7 +156,7 @@ export const CAR_REPLICA_PROFILES: Record<CarModelId, CarReplicaProfile> = {
     plateText: 'S15-DRF',
     paintHex: 0xc2cdd9, // Iconic Pewter / Aero Silver Metallic
     paintMetalness: 0.88,
-    paintRoughness: 0.15,
+    paintRoughness: 0.14,
     hoodCarbon: true,
     roofCarbon: false,
     rimHex: 0xb88f50, // Concave Bronze Forged 6-spoke
@@ -166,33 +166,33 @@ export const CAR_REPLICA_PROFILES: Record<CarModelId, CarReplicaProfile> = {
     headlightStyle: 's15_cateye',
     taillightStyle: 's15_blade',
     exhaustStyle: 'dual_twin',
-    // Real S15 proportions: sleek low pointed shark nose, smooth fast coupe roofline, muscular curved fenders & tucked aero tail
-    zFront: -2.26,
+    // Real S15 proportions: low pointed aerodynamic shark nose, smooth rising flank, fast coupe roofline & wide rear haunches
+    zFront: -2.28,
     zRear: 2.16,
-    halfWidthNose: 0.85,
-    halfWidthFrontArch: 0.95,
-    halfWidthWaist: 0.88,
-    halfWidthRearArch: 0.965,
-    halfWidthTail: 0.855,
-    archFlareFront: 0.058,
-    archFlareRear: 0.068,
-    hoodHeightFront: 0.415,
-    hoodHeightCowl: 0.545,
-    hoodPowerBulge: 0.016,
-    beltHeightDoor: 0.57,
-    beltHeightRear: 0.62,
-    tailDeckHeight: 0.59,
-    sideCreaseSharpness: 0.52,
+    halfWidthNose: 0.86,
+    halfWidthFrontArch: 0.955,
+    halfWidthWaist: 0.865,
+    halfWidthRearArch: 0.98,
+    halfWidthTail: 0.865,
+    archFlareFront: 0.062,
+    archFlareRear: 0.075,
+    hoodHeightFront: 0.382,
+    hoodHeightCowl: 0.542,
+    hoodPowerBulge: 0.014,
+    beltHeightDoor: 0.562,
+    beltHeightRear: 0.615,
+    tailDeckHeight: 0.578,
+    sideCreaseSharpness: 0.34,
     frontMouthWidthRatio: 0.64,
-    frontMouthTopY: 0.215,
-    zWsBase: -0.74,
-    zWsTop: -0.14,
-    zRoofRear: 0.72,
-    zRearGlassEnd: 1.52,
-    roofHeightPeak: 1.0,
-    roofHalfWidth: 0.625,
-    cPillarWidthFactor: 0.84,
-    cPillarSailWidth: 0.18,
+    frontMouthTopY: 0.205,
+    zWsBase: -0.72,
+    zWsTop: -0.1,
+    zRoofRear: 0.7,
+    zRearGlassEnd: 1.54,
+    roofHeightPeak: 0.955,
+    roofHalfWidth: 0.605,
+    cPillarWidthFactor: 0.81,
+    cPillarSailWidth: 0.17,
     doubleBubbleRoof: false,
   },
 };
@@ -269,27 +269,32 @@ export function evaluateBodyStation(
   const zFrontAxle = -halfBase;
   const zRearAxle = halfBase;
 
-  // Smooth C1-continuous plan-view body width curve with full rounded bumper corners,
-  // muscular front/rear arches, and authentic Coke-bottle waist tuck
+  // Smooth aerodynamic rounded plan-view corners (zero sharp brick corners on any car!)
+  const frontTipW = p.id === 'r34' ? 0.78 : p.id === 's15' ? 0.73 : 0.68;
+  const frontNearW = p.id === 'r34' ? 0.94 : p.id === 's15' ? 0.9 : 0.86;
+  const rearTipW = p.id === 'r34' ? 0.83 : p.id === 's15' ? 0.78 : 0.74;
+
+  // Smooth C1-continuous plan-view body width curve with organic rounded bumper shoulders,
+  // muscular front/rear arches, and Coke-bottle waist tuck
   const baseWidth = evalMonotoneCubic(z, [
-    [p.zFront, p.halfWidthNose * 0.72],
-    [p.zFront + 0.05, p.halfWidthNose * 0.89],
-    [p.zFront + 0.16, p.halfWidthNose * 0.985],
-    [p.zFront + 0.34, p.halfWidthNose * 1.025],
+    [p.zFront, p.halfWidthNose * frontTipW],
+    [p.zFront + 0.07, p.halfWidthNose * frontNearW],
+    [p.zFront + 0.18, p.halfWidthNose * 1.005],
+    [p.zFront + 0.36, p.halfWidthNose * 1.028],
     [zFrontAxle, p.halfWidthFrontArch],
     [zFrontAxle + 0.54, p.halfWidthWaist * 1.01],
     [-0.25, p.halfWidthWaist],
     [0.36, p.halfWidthWaist * 1.012],
     [zRearAxle - 0.48, p.halfWidthRearArch * 0.985],
     [zRearAxle, p.halfWidthRearArch],
-    [p.zRear - 0.32, p.halfWidthTail * 1.03],
-    [p.zRear - 0.12, p.halfWidthTail * 0.96],
-    [p.zRear - 0.04, p.halfWidthTail * 0.88],
-    [p.zRear, p.halfWidthTail * 0.76],
+    [p.zRear - 0.32, p.halfWidthTail * 1.025],
+    [p.zRear - 0.14, p.halfWidthTail * 0.975],
+    [p.zRear - 0.05, p.halfWidthTail * 0.92],
+    [p.zRear, p.halfWidthTail * rearTipW],
   ]);
 
   // Smooth circular wheel-arch cutout + sculpted widebody fender over-arch swell
-  const archRadius = 0.392;
+  const archRadius = 0.372;
   const axleY = 0.14;
   let archLift = 0;
   let archFlare = 0;
@@ -304,73 +309,77 @@ export function evaluateBodyStation(
       const circleY = axleY + Math.sqrt(Math.max(0, archRadius * archRadius - dz * dz));
       archLift = Math.max(archLift, circleY);
     }
-    const flareSpan = archRadius * 1.58;
+    const flareSpan = archRadius * 1.62;
     if (dz < flareSpan) {
       const u = 1 - dz / flareSpan;
       const bell = u * u * (3 - 2 * u);
       archFlare = Math.max(archFlare, flareMax * bell);
       if (isFront) {
-        // Classic FD3S / S15 / R34 sculpted front fender crown arch peaking gently over the front tire
-        const crownBoost = p.id === 'rx7' ? 0.062 : p.id === 's15' ? 0.048 : 0.036;
+        // Sculpted high front fender crown arching gracefully over the wheel (never chopping the circular cutout flat!)
+        const crownBoost = p.id === 'rx7' ? 0.105 : p.id === 's15' ? 0.072 : 0.048;
         fenderPeakLift = Math.max(fenderPeakLift, crownBoost * bell);
       } else {
-        const rearBoost = p.id === 'rx7' ? 0.042 : 0.022;
+        const rearBoost = p.id === 'rx7' ? 0.056 : 0.024;
         fenderPeakLift = Math.max(fenderPeakLift, rearBoost * bell);
       }
     }
   }
 
-  // Lower sill height: low coilover drift stance with smooth upward bumper chin & diffuser sweep
+  // Lower sill height: low coilover drift stance with crisp front chin & rear diffuser sweep
   let yBotBase = evalMonotoneCubic(z, [
-    [p.zFront, 0.035],
-    [p.zFront + 0.08, -0.042],
-    [p.zFront + 0.25, -0.052],
+    [p.zFront, 0.008],
+    [p.zFront + 0.06, -0.046],
+    [p.zFront + 0.24, -0.052],
     [zFrontAxle, -0.048],
     [0, -0.046],
     [zRearAxle, -0.042],
     [p.zRear - 0.26, -0.012],
-    [p.zRear - 0.06, 0.045],
-    [p.zRear, 0.09],
+    [p.zRear - 0.06, 0.032],
+    [p.zRear, 0.065],
   ]);
+
+  // Smooth aerodynamic nose roll-over & rear trunk taper (eliminates vertical 90-degree brick faces!)
+  const frontHoodLipRatio = p.id === 'r34' ? 0.8 : p.id === 's15' ? 0.74 : 0.68;
+  const rearDeckDrop = p.id === 'r34' ? 0.045 : p.id === 's15' ? 0.062 : 0.082;
 
   // Smooth shoulder beltline curve along entire car length
   const yShoulder =
     evalMonotoneCubic(z, [
-      [p.zFront, p.hoodHeightFront * 0.72],
-      [p.zFront + 0.08, p.hoodHeightFront * 0.92],
-      [p.zFront + 0.22, p.hoodHeightFront * 1.01],
-      [zFrontAxle, p.hoodHeightFront + (p.hoodHeightCowl - p.hoodHeightFront) * 0.56],
+      [p.zFront, p.hoodHeightFront * frontHoodLipRatio],
+      [p.zFront + 0.09, p.hoodHeightFront * 0.94],
+      [p.zFront + 0.24, p.hoodHeightFront * 1.015],
+      [zFrontAxle, p.hoodHeightFront + (p.hoodHeightCowl - p.hoodHeightFront) * 0.58],
       [p.zWsBase, p.hoodHeightCowl],
       [0.0, p.beltHeightDoor],
       [0.72, p.beltHeightRear],
-      [zRearAxle, p.beltHeightRear + 0.015],
+      [zRearAxle, p.beltHeightRear + 0.012],
       [p.zRear - 0.28, p.tailDeckHeight],
-      [p.zRear - 0.08, p.tailDeckHeight - 0.022],
-      [p.zRear, p.tailDeckHeight - 0.075],
+      [p.zRear - 0.08, p.tailDeckHeight - rearDeckDrop * 0.38],
+      [p.zRear, p.tailDeckHeight - rearDeckDrop],
     ]) + fenderPeakLift;
 
   if (archLift > yBotBase) {
-    yBotBase = Math.min(archLift, yShoulder - 0.055);
+    yBotBase = Math.min(archLift, yShoulder - 0.025);
   }
 
-  // Smooth hood centerline power bulge + slight deck crown (flatter on R34, sculpted drop between high fenders on FD3S!)
+  // Smooth hood centerline power bulge + slight deck crown (flat athletic deck on R34, sculpted sunken hood valley on FD3S!)
   const hoodBulgeMask =
-    smoothstep(p.zFront + 0.2, p.zFront + 0.62, z) *
+    smoothstep(p.zFront + 0.16, p.zFront + 0.58, z) *
     (1 - smoothstep(p.zWsBase - 0.22, p.zWsBase + 0.06, z));
-  const noseRoundDrop = 1 - smoothstep(p.zFront, p.zFront + 0.22, z);
-  const tailRoundDrop = smoothstep(p.zRear - 0.2, p.zRear, z);
-  const baseCrown = p.id === 'rx7' ? 0.026 : p.id === 's15' ? 0.036 : 0.044;
+  const noseRoundDrop = 1 - smoothstep(p.zFront, p.zFront + 0.18, z);
+  const tailRoundDrop = smoothstep(p.zRear - 0.16, p.zRear, z);
+  const baseCrown = p.id === 'rx7' ? 0.014 : p.id === 's15' ? 0.026 : 0.024;
   const crownLift =
     (baseCrown + p.hoodPowerBulge * hoodBulgeMask) *
-    (1 - noseRoundDrop * 0.62) *
-    (1 - tailRoundDrop * 0.55);
+    (1 - noseRoundDrop * 0.45) *
+    (1 - tailRoundDrop * 0.45);
 
-  // On RX-7 FD3S, the center hood sits slightly lower between the high sculpted front fenders!
-  const yCenter = yShoulder - fenderPeakLift * (p.id === 'rx7' ? 0.55 : 0.35) + crownLift;
+  // On RX-7 FD3S, the center hood sits distinctly lower between the voluptuous high front fenders!
+  const yCenter = yShoulder - fenderPeakLift * (p.id === 'rx7' ? 0.72 : 0.42) + crownLift;
 
-  const wShoulder = baseWidth * 0.955 + archFlare * 0.72;
-  const wMid = baseWidth * (1.018 - p.sideCreaseSharpness * 0.01) + archFlare;
-  const wBot = baseWidth * 0.96 + archFlare * 0.8;
+  const wShoulder = baseWidth * (p.id === 'r34' ? 0.975 : 0.95) + archFlare * 0.75;
+  const wMid = baseWidth * (1.014 - p.sideCreaseSharpness * 0.008) + archFlare;
+  const wBot = baseWidth * 0.965 + archFlare * 0.82;
 
   return {
     z,
@@ -491,6 +500,17 @@ export function buildSculptedBodyShell(
   const uvs = new Float32Array(totalVerts * 2);
   const zSpan = p.zRear - p.zFront;
 
+  // True aerodynamic front-nose & tail rake: slopes upper nose smoothly back into the hood & tucks lower chin under!
+  const noseArcDepth = p.id === 'rx7' ? 0.115 : p.id === 's15' ? 0.098 : 0.082;
+  const noseUpperRake = p.id === 'rx7' ? 0.175 : p.id === 's15' ? 0.145 : 0.105;
+  const tailArcDepth = p.id === 'rx7' ? 0.072 : 0.055;
+
+  const evalNoseRakeZ = (y: number, yTop: number): number => {
+    const upperSlope = smoothstep(0.16, Math.max(0.24, yTop), y) * noseUpperRake;
+    const chinTuck = (1 - smoothstep(-0.02, 0.085, y)) * 0.032;
+    return upperSlope + chinTuck;
+  };
+
   for (let iz = 0; iz < numZ; iz++) {
     const z = zStations[iz];
     const s = evaluateBodyStation(z, p, halfBase);
@@ -502,27 +522,29 @@ export function buildSculptedBodyShell(
       const uSec = mirrorIdx / halfSteps;
       const pt = evaluateBodyCrossSectionPoint(s, p, uSec);
 
-      // Gentle front nose rounding curvature along X (plan-view aerodynamic bumper wrap!)
-      const noseFactor = 1 - smoothstep(p.zFront, p.zFront + 0.32, z);
-      const tailFactor = smoothstep(p.zRear - 0.28, p.zRear, z);
-      const xNorm = s.wMid > 0.01 ? Math.abs(pt.x) / s.wMid : 0;
-      const noseCurveZ = -0.058 * (1 - xNorm * xNorm) * noseFactor;
-      const tailCurveZ = 0.044 * (1 - xNorm * xNorm) * tailFactor;
+      // Smooth compound plan-view curvature + aerodynamic vertical nose/tail rake
+      const noseFactor = 1 - smoothstep(p.zFront, p.zFront + 0.42, z);
+      const tailFactor = smoothstep(p.zRear - 0.34, p.zRear, z);
+      const xNorm = s.wMid > 0.01 ? Math.min(1, Math.abs(pt.x) / s.wMid) : 0;
+      const noseCurveZ = -noseArcDepth * (1 - xNorm * xNorm) * noseFactor;
+      const noseRakeZ = evalNoseRakeZ(pt.y, s.yCenter) * noseFactor;
+      const tailCurveZ = tailArcDepth * (1 - xNorm * xNorm) * tailFactor;
+      const tailRakeZ = -smoothstep(0.25, s.yCenter, pt.y) * 0.055 * tailFactor;
 
       const vIdx = iz * numV + iv;
       positions[vIdx * 3] = signX * pt.x;
       positions[vIdx * 3 + 1] = pt.y;
-      positions[vIdx * 3 + 2] = z + noseCurveZ + tailCurveZ;
+      positions[vIdx * 3 + 2] = z + noseCurveZ + noseRakeZ + tailCurveZ + tailRakeZ;
 
       uvs[vIdx * 2] = uLen;
       uvs[vIdx * 2 + 1] = iv / (numV - 1);
     }
   }
 
-  // Smooth multi-ring front bumper face cap (with recessed dark lower air-dam mouth cavity!)
+  // Smooth multi-ring sculpted aerodynamic front bumper cap (with recessed FMIC mouth & outer brake-duct pockets!)
   const frontEval = evaluateBodyStation(zStations[0], p, halfBase);
-  const frontCenterY = (frontEval.yBot + frontEval.yCenter) * 0.52;
-  const frontCenterZ = p.zFront - 0.068;
+  const frontCenterY = (frontEval.yBot + frontEval.yCenter) * 0.48;
+  const frontCenterZ = p.zFront - noseArcDepth - 0.018;
 
   for (let r = 0; r < capRings; r++) {
     const frac = (r + 1) / (capRings + 1); // 0.2 .. 0.8 inward toward nose center
@@ -536,14 +558,23 @@ export function buildSculptedBodyShell(
 
       const cx = bx * scale;
       const cy = THREE.MathUtils.lerp(by, frontCenterY, frac);
-      let cz = THREE.MathUtils.lerp(bz, frontCenterZ, frac * 0.72) - bulgeZ;
+      const xNorm = frontEval.wMid > 0.01 ? Math.min(1, Math.abs(cx) / frontEval.wMid) : 0;
+      const idealZ = p.zFront - noseArcDepth * (1 - xNorm * xNorm) + evalNoseRakeZ(cy, frontEval.yCenter) - bulgeZ;
+      let cz = THREE.MathUtils.lerp(bz, idealZ, 0.78);
 
-      // Sculpt an authentic recessed front bumper air-dam mouth inward for the exposed FMIC!
+      // Sculpt deep organic recessed central FMIC air-dam mouth
       const mouthHalfW = frontEval.wBot * p.frontMouthWidthRatio;
-      const inMouthX = 1 - smoothstep(mouthHalfW * 0.78, mouthHalfW * 1.05, Math.abs(cx));
+      const inMouthX = 1 - smoothstep(mouthHalfW * 0.76, mouthHalfW * 1.04, Math.abs(cx));
       const inMouthY =
-        smoothstep(0.02, 0.065, cy) * (1 - smoothstep(p.frontMouthTopY - 0.02, p.frontMouthTopY + 0.04, cy));
-      cz += inMouthX * inMouthY * 0.085;
+        smoothstep(0.02, 0.06, cy) * (1 - smoothstep(p.frontMouthTopY - 0.02, p.frontMouthTopY + 0.035, cy));
+      cz += inMouthX * inMouthY * 0.095;
+
+      // Sculpt subtle organic recessed outer brake/oil-cooler pockets flanking the main mouth (extra gentle on RX-7 nose!)
+      const ductCenterX = frontEval.wMid * 0.73;
+      const inDuctX = 1 - smoothstep(0.06, 0.145, Math.abs(Math.abs(cx) - ductCenterX));
+      const inDuctY = smoothstep(0.04, 0.075, cy) * (1 - smoothstep(0.145, 0.185, cy));
+      const ductDepth = p.id === 'rx7' ? 0.018 : 0.036;
+      cz += inDuctX * inDuctY * ductDepth;
 
       const dst = frontCapStart + r * numV + iv;
       positions[dst * 3] = cx;
@@ -555,20 +586,20 @@ export function buildSculptedBodyShell(
   }
   positions[frontCapCenter * 3] = 0;
   positions[frontCapCenter * 3 + 1] = frontCenterY;
-  positions[frontCapCenter * 3 + 2] = frontCenterZ;
+  positions[frontCapCenter * 3 + 2] = frontCenterZ + evalNoseRakeZ(frontCenterY, frontEval.yCenter);
   uvs[frontCapCenter * 2] = 0;
   uvs[frontCapCenter * 2 + 1] = 0.5;
 
-  // Smooth multi-ring rear fascia cap (clean sculpted bumper & recessed license plate bay!)
+  // Smooth multi-ring sculpted rear fascia cap (organic bumper curvature, zero flat vertical slab!)
   const rearEval = evaluateBodyStation(zStations[numZ - 1], p, halfBase);
-  const rearCenterY = (rearEval.yBot + rearEval.yCenter) * 0.52;
-  const rearCenterZ = p.zRear + 0.052;
+  const rearCenterY = (rearEval.yBot + rearEval.yCenter) * 0.5;
+  const rearCenterZ = p.zRear + tailArcDepth + 0.012;
   const lastRingOffset = (numZ - 1) * numV;
 
   for (let r = 0; r < capRings; r++) {
     const frac = (r + 1) / (capRings + 1);
     const scale = 1 - frac;
-    const bulgeZ = Math.sin(frac * Math.PI * 0.5) * 0.016;
+    const bulgeZ = Math.sin(frac * Math.PI * 0.5) * 0.018;
     for (let iv = 0; iv < numV; iv++) {
       const baseIdx = lastRingOffset + iv;
       const bx = positions[baseIdx * 3];
@@ -577,7 +608,7 @@ export function buildSculptedBodyShell(
 
       const cx = bx * scale;
       const cy = THREE.MathUtils.lerp(by, rearCenterY, frac);
-      const cz = THREE.MathUtils.lerp(bz, rearCenterZ, frac * 0.7) + bulgeZ;
+      const cz = THREE.MathUtils.lerp(bz, rearCenterZ, frac * 0.72) + bulgeZ;
 
       const dst = rearCapStart + r * numV + iv;
       positions[dst * 3] = cx;
@@ -752,8 +783,28 @@ export function buildConformingNosePatch(
 }
 
 /**
- * Builds sculpted widebody wheel-arch fender lip flares hugging all 4 circular wheel cutouts
- * for unmistakable JDM drift stance and razor-sharp arch silhouette.
+ * Evaluates the exact sculpted front-fascia surface Z coordinate for any (xAbs, y) on the nose,
+ * matching buildSculptedBodyShell's compound aerodynamic rake & curvature to sub-millimeter precision.
+ */
+export function evaluateFrontFasciaZ(
+  xAbs: number,
+  y: number,
+  p: CarReplicaProfile,
+  halfBase: number
+): number {
+  const frontEval = evaluateBodyStation(p.zFront, p, halfBase);
+  const noseArcDepth = p.id === 'rx7' ? 0.115 : p.id === 's15' ? 0.098 : 0.082;
+  const noseUpperRake = p.id === 'rx7' ? 0.175 : p.id === 's15' ? 0.145 : 0.105;
+  const xNorm = frontEval.wMid > 0.01 ? Math.min(1, Math.abs(xAbs) / frontEval.wMid) : 0;
+  const upperSlope = smoothstep(0.16, Math.max(0.24, frontEval.yCenter), y) * noseUpperRake;
+  const chinTuck = (1 - smoothstep(-0.02, 0.085, y)) * 0.032;
+  const bulgeZ = 0.018 * (1 - xNorm * xNorm);
+  return p.zFront - noseArcDepth * (1 - xNorm * xNorm) + upperSlope + chinTuck - bulgeZ;
+}
+
+/**
+ * Builds tight, flush OEM rolled wheel-arch fender return lips strictly clamped INSIDE the fender
+ * shoulder contour — zero floating hoops or mudguard arcs sticking above the bodywork!
  */
 export function buildWheelArchFlareGeometry(
   p: CarReplicaProfile,
@@ -763,11 +814,11 @@ export function buildWheelArchFlareGeometry(
 ): THREE.BufferGeometry {
   const axleZ = isFront ? -halfBase : halfBase;
   const axleY = 0.14;
-  const rInner = 0.392;
-  const rOuter = 0.445;
-  const segs = 22;
-  const angleStart = -Math.PI * 0.08;
-  const angleEnd = Math.PI * 1.08;
+  const rInner = 0.368;
+  const rOuter = 0.394;
+  const segs = 32;
+  const angleStart = 0.04;
+  const angleEnd = Math.PI - 0.04;
 
   const positions = new Float32Array((segs + 1) * 3 * 3);
   const uvs = new Float32Array((segs + 1) * 3 * 2);
@@ -776,31 +827,32 @@ export function buildWheelArchFlareGeometry(
     const t = i / segs;
     const ang = THREE.MathUtils.lerp(angleStart, angleEnd, t);
     const cz = axleZ - Math.cos(ang) * rInner;
-    const cy = Math.max(-0.04, axleY + Math.sin(ang) * rInner);
-    const oz = axleZ - Math.cos(ang) * rOuter;
-    const oy = Math.max(-0.04, axleY + Math.sin(ang) * rOuter);
-
     const s = evaluateBodyStation(cz, p, halfBase);
-    const flareX = s.wMid * 1.012;
-    const lipOut = Math.sin(t * Math.PI) * 0.028;
+    const maxY = s.yShoulder - 0.018;
+    const cy = Math.min(maxY - 0.01, Math.max(-0.035, axleY + Math.sin(ang) * rInner));
+    const oz = axleZ - Math.cos(ang) * rOuter;
+    const oy = Math.min(maxY, Math.max(-0.03, axleY + Math.sin(ang) * rOuter));
+
+    const flareX = s.wMid * 0.997;
+    const lipOut = Math.sin(t * Math.PI) * 0.012;
 
     const base = i * 3;
-    // 0: inner wheel-well return edge
-    positions[base * 3] = side * (flareX - 0.025);
+    // 0: tucked inner wheel-well return flange
+    positions[base * 3] = side * (flareX - 0.038);
     positions[base * 3 + 1] = cy;
     positions[base * 3 + 2] = cz;
     uvs[base * 2] = t;
     uvs[base * 2 + 1] = 0;
 
-    // 1: outer proud arch crest lip
+    // 1: tight rolled OEM arch lip flush with body shoulder
     positions[(base + 1) * 3] = side * (flareX + lipOut);
     positions[(base + 1) * 3 + 1] = (cy + oy) * 0.5;
     positions[(base + 1) * 3 + 2] = (cz + oz) * 0.5;
     uvs[(base + 1) * 2] = t;
     uvs[(base + 1) * 2 + 1] = 0.5;
 
-    // 2: outer blend back into fender skin
-    positions[(base + 2) * 3] = side * (flareX - 0.008);
+    // 2: seamless feathered blend tucked into fender skin
+    positions[(base + 2) * 3] = side * (flareX - 0.012);
     positions[(base + 2) * 3 + 1] = oy;
     positions[(base + 2) * 3 + 2] = oz;
     uvs[(base + 2) * 2] = t;
@@ -1149,40 +1201,73 @@ export function buildCurvedPillarRails(
 }
 
 /**
+ * Builds crisp black automotive rubber window beltline weatherstrip seals along left & right side glass
+ * grounding the greenhouse cleanly into the body shell!
+ */
+export function buildWindowBeltlineTrim(
+  p: CarReplicaProfile,
+  halfBase: number
+): THREE.BufferGeometry[] {
+  const trims: THREE.BufferGeometry[] = [];
+  for (const side of [-1, 1] as const) {
+    const pts: THREE.Vector3[] = [];
+    const steps = 16;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const z = THREE.MathUtils.lerp(p.zWsBase + 0.04, p.zRearGlassEnd - 0.04, t);
+      const g = evaluateGreenhouseStation(z, p, halfBase);
+      pts.push(new THREE.Vector3(side * (g.wBase + 0.008), g.yBase + 0.014, z));
+    }
+    trims.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 18, 0.012, 6, false));
+  }
+  return trims;
+}
+
+/**
  * Builds high-resolution curved hood panel overlay matching the exact body hood contour (S15 carbon hood!).
  */
 export function buildSculptedHoodOverlay(
   p: CarReplicaProfile,
   halfBase: number
 ): THREE.BufferGeometry {
-  const numZ = 24;
-  const halfSteps = 6;
+  const numZ = 30;
+  const halfSteps = 10;
   const numV = halfSteps * 2 + 1;
-  const z0 = p.zFront + 0.14;
+  const z0 = p.zFront + 0.22;
   const z1 = p.zWsBase + 0.01;
   const positions = new Float32Array(numZ * numV * 3);
   const uvs = new Float32Array(numZ * numV * 2);
+  const noseArcDepth = p.id === 'rx7' ? 0.115 : p.id === 's15' ? 0.098 : 0.082;
+  const noseUpperRake = p.id === 'rx7' ? 0.175 : p.id === 's15' ? 0.145 : 0.105;
 
   for (let iz = 0; iz < numZ; iz++) {
     const t = iz / (numZ - 1);
     const z = z0 + (z1 - z0) * t;
     const s = evaluateBodyStation(z, p, halfBase);
-    const lift = 0.009;
+    // Smooth organic tapered bonnet width (narrowing gracefully toward the nose tip & headlights, zero rectangular slab!)
+    const frontCornerRound = Math.pow(Math.min(1, t / 0.22), 0.55);
+    const taperEdge = THREE.MathUtils.lerp(0.84, 0.72, Math.pow(t, 0.65));
+    const uEdge = THREE.MathUtils.lerp(0.92, taperEdge, frontCornerRound);
+    const edgeFeatherZ = Math.sin(t * Math.PI);
 
     for (let iv = 0; iv < numV; iv++) {
       const m = iv <= halfSteps ? iv : numV - 1 - iv;
       const sx = iv < halfSteps ? -1 : iv > halfSteps ? 1 : 0;
-      const uSec = THREE.MathUtils.lerp(0.71, 1.0, m / halfSteps);
+      const fAcross = m / halfSteps; // 0 = hood edge, 1 = centerline
+      const uSec = THREE.MathUtils.lerp(uEdge, 1.0, fAcross);
       const pt = evaluateBodyCrossSectionPoint(s, p, uSec);
 
-      const noseFactor = 1 - smoothstep(p.zFront, p.zFront + 0.32, z);
-      const xNorm = s.wMid > 0.01 ? Math.abs(pt.x) / s.wMid : 0;
-      const noseCurveZ = -0.058 * (1 - xNorm * xNorm) * noseFactor;
+      const noseFactor = 1 - smoothstep(p.zFront, p.zFront + 0.42, z);
+      const xNorm = s.wMid > 0.01 ? Math.min(1, Math.abs(pt.x) / s.wMid) : 0;
+      const noseCurveZ = -noseArcDepth * (1 - xNorm * xNorm) * noseFactor;
+      const noseRakeZ =
+        smoothstep(0.16, Math.max(0.24, s.yCenter), pt.y) * noseUpperRake * noseFactor;
+      const lift = 0.0008 + 0.0024 * Math.min(1, edgeFeatherZ * 2.4) * Math.min(1, fAcross * 3.0);
 
       const idx = iz * numV + iv;
       positions[idx * 3] = sx * pt.x;
       positions[idx * 3 + 1] = pt.y + lift;
-      positions[idx * 3 + 2] = z + noseCurveZ;
+      positions[idx * 3 + 2] = z + noseCurveZ + noseRakeZ;
       uvs[idx * 2] = t;
       uvs[idx * 2 + 1] = iv / (numV - 1);
     }
@@ -1244,88 +1329,264 @@ export function buildAirfoilWingBladeGeometry(
 }
 
 /**
- * Builds profiled LatheGeometry rubber drift tire (curved rounded shoulders + sidewall profile),
- * stepped deep-dish forged wheel barrel, and tapered beveled forged spoke geometry!
+ * Builds a true 3D lofted concave forged alloy wheel spoke with rounded octagonal cross-section,
+ * sculpted hub-root flare, graceful S-curve dish sweep, and chamfered rim-barrel foot (ZERO flat blocks!).
+ */
+function buildConcaveSpokeGeometry(
+  rInner: number,
+  rOuter: number,
+  xInner: number,
+  xOuter: number,
+  halfWidthInner: number,
+  halfWidthMid: number,
+  halfWidthOuter: number,
+  depthThick: number,
+  yTwist = 0
+): THREE.BufferGeometry {
+  const numStations = 10;
+  const ringPts = 8; // Smooth chamfered octagonal cross-section (zero sharp box edges!)
+  const totalVerts = numStations * ringPts + 2; // +2 endcap centers
+  const positions = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+
+  // Normalized smooth rounded-pill cross-section in (depth along X, width along Z)
+  const crossProfile: Array<[number, number]> = [
+    [1.0, 0.0],
+    [0.82, 0.68],
+    [0.25, 1.0],
+    [-0.65, 0.92],
+    [-1.0, 0.0],
+    [-0.65, -0.92],
+    [0.25, -1.0],
+    [0.82, -0.68],
+  ];
+
+  for (let i = 0; i < numStations; i++) {
+    const t = i / (numStations - 1); // 0 = hub bowl, 1 = stepped outer barrel
+    const r = THREE.MathUtils.lerp(rInner, rOuter, t);
+    // Authentic deep-concave forged motorsport wheel dish sweep!
+    const dishCurve = Math.pow(t, 0.72) * 0.75 + Math.sin(t * Math.PI * 0.5) * 0.25;
+    const xCenter = THREE.MathUtils.lerp(xInner, xOuter, dishCurve);
+    // Smooth tapered spoke width (flared muscular root -> sleek waist -> flared barrel foot)
+    const hw =
+      t < 0.5
+        ? THREE.MathUtils.lerp(halfWidthInner, halfWidthMid, smoothstep(0, 0.5, t))
+        : THREE.MathUtils.lerp(halfWidthMid, halfWidthOuter, smoothstep(0.5, 1, t));
+    const hd = depthThick * THREE.MathUtils.lerp(1.15, 0.85, t);
+    const zOffset = yTwist * t;
+
+    for (let j = 0; j < ringPts; j++) {
+      const [px, pz] = crossProfile[j];
+      const idx = i * ringPts + j;
+      positions[idx * 3] = xCenter + px * hd * 0.5;
+      positions[idx * 3 + 1] = r;
+      positions[idx * 3 + 2] = zOffset + pz * hw;
+      uvs[idx * 2] = t;
+      uvs[idx * 2 + 1] = j / ringPts;
+    }
+  }
+
+  // Inner & outer cap centers
+  const capInnerIdx = numStations * ringPts;
+  const capOuterIdx = capInnerIdx + 1;
+  positions[capInnerIdx * 3] = xInner;
+  positions[capInnerIdx * 3 + 1] = rInner;
+  positions[capInnerIdx * 3 + 2] = 0;
+  positions[capOuterIdx * 3] = xOuter;
+  positions[capOuterIdx * 3 + 1] = rOuter;
+  positions[capOuterIdx * 3 + 2] = yTwist;
+
+  const indices: number[] = [];
+  for (let i = 0; i < numStations - 1; i++) {
+    for (let j = 0; j < ringPts; j++) {
+      const jNext = (j + 1) % ringPts;
+      const a = i * ringPts + j;
+      const b = (i + 1) * ringPts + j;
+      const c = i * ringPts + jNext;
+      const d = (i + 1) * ringPts + jNext;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  for (let j = 0; j < ringPts; j++) {
+    const jNext = (j + 1) % ringPts;
+    indices.push(capInnerIdx, j, jNext);
+    const lastRing = (numStations - 1) * ringPts;
+    indices.push(capOuterIdx, lastRing + jNext, lastRing + j);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Builds ultra-smooth 48-segment revolved semi-slick drift tires, closed solid stepped deep-dish
+ * forged alloy barrels (with properly oriented visible outward/inward lip faces!), recessed 5-lug
+ * forged hub bowls, and 3D lofted concave motorsport spokes!
  */
 export function buildForgedWheelGeometries(
   wheelRadius: number,
-  tyreWidth: number
+  tyreWidth: number,
+  spokeStyle: 'te37' | 'bbs_mesh' | 'work_twin' = 'te37'
 ): {
   tyreGeo: THREE.BufferGeometry;
   barrelLipGeo: THREE.BufferGeometry;
   innerBarrelGeo: THREE.BufferGeometry;
   hubCapGeo: THREE.BufferGeometry;
   forgedSpokeGeo: THREE.BufferGeometry;
+  forgedSpokeMirrorGeo: THREE.BufferGeometry;
 } {
   const hw = tyreWidth * 0.5;
-  const rRim = wheelRadius * 0.695;
+  const rRim = wheelRadius * 0.705;
   const rOuter = wheelRadius;
 
-  // Curved semi-slick drift tire profile (high-segment smooth LatheGeometry!)
+  // 16-point ultra-smooth curved low-profile semi-slick drift tire (48 radial segments!)
   const tyrePts = [
-    new THREE.Vector2(rRim * 0.94, -hw * 0.88),
-    new THREE.Vector2(rRim * 1.03, -hw * 0.96),
-    new THREE.Vector2(rRim + (rOuter - rRim) * 0.48, -hw * 1.035),
-    new THREE.Vector2(rOuter * 0.965, -hw * 0.95),
-    new THREE.Vector2(rOuter, -hw * 0.76),
+    new THREE.Vector2(rRim * 0.94, -hw * 0.86),
+    new THREE.Vector2(rRim * 1.005, -hw * 0.94),
+    new THREE.Vector2(rRim * 1.055, -hw * 1.015), // sculpted rim-protector bulge
+    new THREE.Vector2(rRim + (rOuter - rRim) * 0.42, -hw * 1.045), // rounded sidewall belly
+    new THREE.Vector2(rRim + (rOuter - rRim) * 0.76, -hw * 0.995), // upper sidewall curve
+    new THREE.Vector2(rOuter * 0.972, -hw * 0.905), // rounded tread shoulder
+    new THREE.Vector2(rOuter * 0.998, -hw * 0.72),
+    new THREE.Vector2(rOuter * 1.004, -hw * 0.34),
     new THREE.Vector2(rOuter * 1.005, 0),
-    new THREE.Vector2(rOuter, hw * 0.76),
-    new THREE.Vector2(rOuter * 0.965, hw * 0.95),
-    new THREE.Vector2(rRim + (rOuter - rRim) * 0.48, hw * 1.035),
-    new THREE.Vector2(rRim * 1.03, hw * 0.96),
-    new THREE.Vector2(rRim * 0.94, hw * 0.88),
+    new THREE.Vector2(rOuter * 1.004, hw * 0.34),
+    new THREE.Vector2(rOuter * 0.998, hw * 0.72),
+    new THREE.Vector2(rOuter * 0.972, hw * 0.905),
+    new THREE.Vector2(rRim + (rOuter - rRim) * 0.76, hw * 0.995),
+    new THREE.Vector2(rRim + (rOuter - rRim) * 0.42, hw * 1.045),
+    new THREE.Vector2(rRim * 1.055, hw * 1.015),
+    new THREE.Vector2(rRim * 1.005, hw * 0.94),
+    new THREE.Vector2(rRim * 0.94, hw * 0.86),
   ];
-  const tyreGeo = new THREE.LatheGeometry(tyrePts, 36);
+  const tyreGeo = new THREE.LatheGeometry(tyrePts, 48);
   tyreGeo.rotateZ(Math.PI / 2);
+  tyreGeo.computeVertexNormals();
 
-  // Stepped polished deep-dish outer barrel lip
+  // CLOSED SOLID 48-segment stepped polished deep-dish forged outer barrel lip!
+  // Revolved with outward-facing normals visible directly from the exterior camera (+X after rotateZ(-PI/2))
   const lipPts = [
-    new THREE.Vector2(rRim * 0.84, hw * 0.28),
-    new THREE.Vector2(rRim * 0.86, hw * 0.46),
-    new THREE.Vector2(rRim * 0.92, hw * 0.56),
-    new THREE.Vector2(rRim * 0.96, hw * 0.84),
-    new THREE.Vector2(rRim * 1.02, hw * 0.9),
-    new THREE.Vector2(rRim * 0.98, hw * 0.94),
+    new THREE.Vector2(rRim * 1.01, hw * 0.84), // outer bead tucked inside tire
+    new THREE.Vector2(rRim * 1.028, hw * 0.935), // rolled outer chrome flange edge
+    new THREE.Vector2(rRim * 1.008, hw * 0.965), // outer lip face crest (catches specular highlight!)
+    new THREE.Vector2(rRim * 0.962, hw * 0.945), // smooth curved outer rim lip
+    new THREE.Vector2(rRim * 0.95, hw * 0.72), // deep-dish polished mirror barrel wall
+    new THREE.Vector2(rRim * 0.908, hw * 0.65), // stepped motorsport 2-piece dish ledge
+    new THREE.Vector2(rRim * 0.892, hw * 0.45), // inner barrel step
+    new THREE.Vector2(rRim * 0.855, hw * 0.36), // spoke-seat ring shelf
+    new THREE.Vector2(rRim * 0.845, hw * 0.14), // inner drop-center transition
+    new THREE.Vector2(rRim * 0.915, hw * 0.14), // back wall thickness return
+    new THREE.Vector2(rRim * 0.975, hw * 0.74),
+    new THREE.Vector2(rRim * 1.01, hw * 0.84),
   ];
-  const barrelLipGeo = new THREE.LatheGeometry(lipPts, 36);
+  const barrelLipGeo = new THREE.LatheGeometry(lipPts, 48);
   barrelLipGeo.rotateZ(-Math.PI / 2);
+  barrelLipGeo.computeVertexNormals();
 
+  // Smooth dark inner barrel drum behind spokes
   const innerBarrelGeo = new THREE.CylinderGeometry(
-    rRim * 0.84,
-    rRim * 0.84,
-    tyreWidth * 0.72,
-    30,
+    rRim * 0.852,
+    rRim * 0.865,
+    tyreWidth * 0.78,
+    40,
     1,
     true
   );
   innerBarrelGeo.rotateZ(Math.PI / 2);
 
+  // Sculpted recessed 5-lug forged center hub bowl & raised center cap
   const hubPts = [
-    new THREE.Vector2(rRim * 0.27, -hw * 0.08),
-    new THREE.Vector2(rRim * 0.29, hw * 0.14),
-    new THREE.Vector2(rRim * 0.23, hw * 0.24),
-    new THREE.Vector2(0.001, hw * 0.25),
+    new THREE.Vector2(rRim * 0.33, hw * 0.08),
+    new THREE.Vector2(rRim * 0.34, hw * 0.25),
+    new THREE.Vector2(rRim * 0.27, hw * 0.3), // lug seat bevel ring
+    new THREE.Vector2(rRim * 0.175, hw * 0.24), // deep recessed lug bowl
+    new THREE.Vector2(rRim * 0.155, hw * 0.31), // center cap lip
+    new THREE.Vector2(rRim * 0.11, hw * 0.335), // domed forged center cap
+    new THREE.Vector2(0.001, hw * 0.34),
   ];
-  const hubCapGeo = new THREE.LatheGeometry(hubPts, 24);
+  const hubCapGeo = new THREE.LatheGeometry(hubPts, 32);
   hubCapGeo.rotateZ(-Math.PI / 2);
+  hubCapGeo.computeVertexNormals();
 
-  // Sculpted beveled tapered TE37 / forged monoblock wheel spoke (not a sharp rectangle!)
-  const spokeLen = wheelRadius * 0.62;
-  const spokeShape = new THREE.Shape();
-  spokeShape.moveTo(-0.025, 0);
-  spokeShape.lineTo(0.025, 0);
-  spokeShape.lineTo(0.019, spokeLen);
-  spokeShape.lineTo(-0.019, spokeLen);
-  spokeShape.closePath();
-  const forgedSpokeGeo = new THREE.ExtrudeGeometry(spokeShape, {
-    depth: 0.018,
-    bevelEnabled: true,
-    bevelThickness: 0.004,
-    bevelSize: 0.003,
-    bevelSegments: 2,
-  });
-  forgedSpokeGeo.translate(0, -spokeLen * 0.5, -0.009);
-  forgedSpokeGeo.rotateY(Math.PI / 2);
+  // True 3D lofted curved concave spokes tailored to each iconic JDM wheel design!
+  let forgedSpokeGeo: THREE.BufferGeometry;
+  let forgedSpokeMirrorGeo: THREE.BufferGeometry;
 
-  return { tyreGeo, barrelLipGeo, innerBarrelGeo, hubCapGeo, forgedSpokeGeo };
+  if (spokeStyle === 'bbs_mesh') {
+    // BBS LM / Spirit R sculpted split Y-spoke pair sweeping out into the stepped silver barrel
+    forgedSpokeGeo = buildConcaveSpokeGeometry(
+      rRim * 0.24,
+      rRim * 0.9,
+      hw * 0.2,
+      hw * 0.56,
+      0.013,
+      0.0105,
+      0.0145,
+      0.022,
+      0.044
+    );
+    forgedSpokeMirrorGeo = buildConcaveSpokeGeometry(
+      rRim * 0.24,
+      rRim * 0.9,
+      hw * 0.2,
+      hw * 0.56,
+      0.013,
+      0.0105,
+      0.0145,
+      0.022,
+      -0.044
+    );
+  } else if (spokeStyle === 'work_twin') {
+    // Work Emotion CR Kiwami deep-concave split 5-twin-spoke forged wheel
+    forgedSpokeGeo = buildConcaveSpokeGeometry(
+      rRim * 0.24,
+      rRim * 0.91,
+      hw * 0.16,
+      hw * 0.64,
+      0.0145,
+      0.0115,
+      0.0155,
+      0.024,
+      0.032
+    );
+    forgedSpokeMirrorGeo = buildConcaveSpokeGeometry(
+      rRim * 0.24,
+      rRim * 0.91,
+      hw * 0.16,
+      hw * 0.64,
+      0.0145,
+      0.0115,
+      0.0155,
+      0.024,
+      -0.032
+    );
+  } else {
+    // Volk Racing TE37 iconic muscular 6-spoke forged deep-concave monoblock
+    forgedSpokeGeo = buildConcaveSpokeGeometry(
+      rRim * 0.23,
+      rRim * 0.91,
+      hw * 0.17,
+      hw * 0.66,
+      0.027,
+      0.022,
+      0.028,
+      0.026,
+      0
+    );
+    forgedSpokeMirrorGeo = forgedSpokeGeo;
+  }
+
+  return {
+    tyreGeo,
+    barrelLipGeo,
+    innerBarrelGeo,
+    hubCapGeo,
+    forgedSpokeGeo,
+    forgedSpokeMirrorGeo,
+  };
 }

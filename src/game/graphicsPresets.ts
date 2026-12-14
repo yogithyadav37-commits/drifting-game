@@ -80,6 +80,9 @@ export const DEFAULT_DRIVING_SETTINGS: DrivingSettings = {
   sfxVolume: 0.84,
   musicVolume: 0.46,
   carModel: 'r34',
+  trackId: 'free_roam',
+  sessionMode: 'free_roam',
+  ghostEnabled: true,
 };
 
 export const TIME_OF_DAY_ORDER: readonly TimeOfDay[] = ['day', 'dusk', 'night'] as const;
@@ -337,6 +340,31 @@ export function sanitizeDrivingSettings(raw: unknown): DrivingSettings {
   }
   if (obj.carModel === 'r34' || obj.carModel === 'rx7' || obj.carModel === 's15') {
     base.carModel = obj.carModel;
+  }
+  if (
+    obj.trackId === 'free_roam' ||
+    obj.trackId === 'city_night' ||
+    obj.trackId === 'mountain_pass' ||
+    obj.trackId === 'docks' ||
+    obj.trackId === 'desert' ||
+    obj.trackId === 'snow'
+  ) {
+    base.trackId = obj.trackId;
+  }
+  if (
+    obj.sessionMode === 'free_roam' ||
+    obj.sessionMode === 'drift' ||
+    obj.sessionMode === 'time_trial'
+  ) {
+    base.sessionMode = obj.sessionMode;
+  }
+  if (base.trackId === 'free_roam') {
+    base.sessionMode = 'free_roam';
+  } else if (base.sessionMode === 'free_roam') {
+    base.sessionMode = 'drift';
+  }
+  if (typeof obj.ghostEnabled === 'boolean') {
+    base.ghostEnabled = obj.ghostEnabled;
   }
 
   return base;

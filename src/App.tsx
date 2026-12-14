@@ -52,9 +52,20 @@ function createInitialTelemetry(): VehicleTelemetry {
     wallImpactStrength: 0,
     inputSource: 'keyboard',
     activeZone: 'arena',
+    trackId: 'free_roam',
+    sessionMode: 'free_roam',
     lapCount: 0,
     currentLapSec: 0,
+    lastLapSec: null,
     bestLapSec: null,
+    checkpointIndex: 0,
+    totalCheckpoints: 0,
+    ghostDeltaSec: null,
+    ghostActive: false,
+    ghostIsPar: false,
+    ghostPosX: null,
+    ghostPosZ: null,
+    ghostHeadingRad: 0,
     drift: createInitialDriftState(),
     damage: createInitialDamageState(),
     repairProgress: 0,
@@ -217,6 +228,14 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleGhost = useCallback(() => {
+    setSettings((prev) => {
+      const nextGhost = !prev.ghostEnabled;
+      engineRef.current?.updateSettings({ ghostEnabled: nextGhost });
+      return { ...prev, ghostEnabled: nextGhost };
+    });
+  }, []);
+
   const isIntroActive =
     screenState === 'intro_loading' ||
     screenState === 'intro_prompt' ||
@@ -270,6 +289,7 @@ export default function App() {
           onCycleTimeOfDay={handleCycleTimeOfDay}
           onToggleAssist={handleToggleAssist}
           onTeleportZone={handleTeleportZone}
+          onToggleGhost={handleToggleGhost}
           onToggleMute={handleToggleMute}
         />
       )}

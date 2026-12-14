@@ -9,6 +9,7 @@ import {
   TIME_OF_DAY_PRESETS,
   nextTimeOfDay,
 } from '../game/graphicsPresets';
+import { TRACK_CATALOG, TRACK_ORDER } from '../game/trackCatalog';
 import type { DrivingSettings } from '../game/types';
 
 interface TitleOverlayProps {
@@ -26,6 +27,8 @@ export function TitleOverlay({
 }: TitleOverlayProps) {
   const [showLedger, setShowLedger] = useState(false);
   const activeCar = CAR_REPLICA_PROFILES[settings.carModel] ?? CAR_REPLICA_PROFILES.r34;
+  const activeTrack = TRACK_CATALOG[settings.trackId] ?? TRACK_CATALOG.free_roam;
+  const isCircuit = settings.trackId !== 'free_roam';
 
   // Enter / Space starts immediately on the Title screen
   useEffect(() => {
@@ -61,7 +64,7 @@ export function TitleOverlay({
       <div className="relative z-10 flex items-center justify-between">
         <div className="flex items-center gap-3 text-[11px] font-mono tracking-[0.22em] uppercase text-[#7E8796]">
           <span className="inline-block w-2 h-2 bg-[#FF3B30]" />
-          <span>PHASE 02 · GRAPHICS, LIGHTING, VFX & AUDIO</span>
+          <span>PHASE 03 · 5 CIRCUITS, FREE ROAM & TIME TRIAL GHOSTS</span>
         </div>
       </div>
 
@@ -70,7 +73,7 @@ export function TitleOverlay({
         {/* Bespoke inline SVG Motorsport Wordmark Emblem */}
         <svg
           viewBox="0 0 420 112"
-          className="w-[300px] sm:w-[360px] h-auto mb-5"
+          className="w-[260px] sm:w-[320px] h-auto mb-3.5"
           role="img"
           aria-label="Apex Drift"
         >
@@ -105,18 +108,79 @@ export function TitleOverlay({
           <rect x="64" y="106" width="220" height="2" fill="#F2F4F8" fillOpacity="0.22" />
         </svg>
 
-        <div className="mb-5 space-y-1">
+        <div className="mb-3.5 space-y-0.5">
           <p className="font-display text-sm tracking-[0.18em] uppercase text-[#F2F4F8]">
-            {activeCar.displayName}
+            {activeCar.displayName} · <span className="text-[#FF3B30]">{activeTrack.shortName}</span>
           </p>
-          <p className="font-mono text-xs text-[#7E8796] tabular-nums">
-            {activeCar.subtitle}
+          <p className="font-mono text-[11px] text-[#9AA3B2] tabular-nums">
+            {activeTrack.surface.label} · {Math.round(activeTrack.surface.gripScale * 100)}% GRIP · {activeTrack.location}
           </p>
         </div>
 
+        {/* Circuit / Free Roam Selector (6 Maps) */}
+        <div className="mb-3 max-w-sm">
+          <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.18em] text-[#7E8796] mb-1">
+            <span>SELECT TRACK</span>
+            <span className="text-[#B8C0CE]">{isCircuit ? `PAR ${activeTrack.parLapSec}s` : 'OPEN PAD + LOOP'}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {TRACK_ORDER.map((trackId) => {
+              const t = TRACK_CATALOG[trackId];
+              const active = settings.trackId === trackId;
+              return (
+                <button
+                  key={trackId}
+                  type="button"
+                  data-testid={`title-track-${trackId}`}
+                  onClick={() => onUpdateSettings({ trackId })}
+                  className={`px-2 py-1.5 border font-mono text-[10px] uppercase tracking-[0.08em] transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#FF3B30] border-[#FF3B30] text-[#0A0B0E] font-bold'
+                      : 'bg-[#13161C]/90 border-white/12 text-[#B8C0CE] hover:bg-[#1B2028] hover:text-[#F2F4F8]'
+                  }`}
+                >
+                  {t.shortName}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Session Mode Toggle on Circuits (Drift vs Time Trial Ghost) */}
+        {isCircuit && (
+          <div className="mb-3 max-w-sm">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                data-testid="title-mode-drift"
+                onClick={() => onUpdateSettings({ sessionMode: 'drift' })}
+                className={`px-2.5 py-1.5 border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                  settings.sessionMode === 'drift'
+                    ? 'bg-[#F2F4F8] border-[#F2F4F8] text-[#0A0B0E] font-bold'
+                    : 'bg-[#13161C]/90 border-white/12 text-[#B8C0CE] hover:bg-[#1B2028]'
+                }`}
+              >
+                DRIFT SESSION
+              </button>
+              <button
+                type="button"
+                data-testid="title-mode-time_trial"
+                onClick={() => onUpdateSettings({ sessionMode: 'time_trial', ghostEnabled: true })}
+                className={`px-2.5 py-1.5 border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                  settings.sessionMode === 'time_trial'
+                    ? 'bg-[#38BDF8] border-[#38BDF8] text-[#0A0B0E] font-bold'
+                    : 'bg-[#13161C]/90 border-white/12 text-[#B8C0CE] hover:bg-[#1B2028]'
+                }`}
+              >
+                TIME TRIAL + GHOST
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Exact Replica JDM Car Selector */}
-        <div className="mb-4 max-w-xs">
-          <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#7E8796] mb-1.5">
+        <div className="mb-3.5 max-w-sm">
+          <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#7E8796] mb-1">
             SELECT DRIFT REPLICA
           </div>
           <div className="grid grid-cols-3 gap-1.5">
@@ -129,7 +193,7 @@ export function TitleOverlay({
                   type="button"
                   data-testid={`title-car-${carId}`}
                   onClick={() => onUpdateSettings({ carModel: carId })}
-                  className={`px-2 py-2 border font-mono text-[11px] uppercase tracking-[0.1em] transition-colors cursor-pointer ${
+                  className={`px-2 py-1.5 border font-mono text-[11px] uppercase tracking-[0.1em] transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#FF3B30] border-[#FF3B30] text-[#0A0B0E] font-bold'
                       : 'bg-[#13161C]/90 border-white/12 text-[#B8C0CE] hover:bg-[#1B2028] hover:text-[#F2F4F8]'
@@ -143,7 +207,7 @@ export function TitleOverlay({
         </div>
 
         {/* Primary CTA */}
-        <div className="flex flex-col gap-3 max-w-xs">
+        <div className="flex flex-col gap-2.5 max-w-sm">
           <button
             type="button"
             data-start="true"
@@ -151,9 +215,13 @@ export function TitleOverlay({
               e.currentTarget.blur();
               onStart();
             }}
-            className="group flex items-center justify-between px-6 py-4 bg-[#FF3B30] hover:bg-[#ff5147] active:translate-y-[1px] text-[#0A0B0E] font-display font-bold text-base tracking-[0.18em] uppercase transition-transform duration-150 cursor-pointer"
+            className="group flex items-center justify-between px-6 py-3.5 bg-[#FF3B30] hover:bg-[#ff5147] active:translate-y-[1px] text-[#0A0B0E] font-display font-bold text-base tracking-[0.18em] uppercase transition-transform duration-150 cursor-pointer"
           >
-            <span>START DRIVE</span>
+            <span>
+              {isCircuit && settings.sessionMode === 'time_trial'
+                ? 'START TIME TRIAL'
+                : 'START DRIVE'}
+            </span>
             <ChevronRight className="w-5 h-5 transition-transform duration-150 group-hover:translate-x-1" />
           </button>
 
@@ -275,7 +343,7 @@ export function TitleOverlay({
                   Asset Sources & Licences
                 </h2>
                 <p className="font-mono text-[11px] text-[#7E8796] mt-0.5">
-                  PHASE 02 LEDGER — ZERO EXTERNAL UNVERIFIED ASSETS
+                  PHASE 03 LEDGER — ZERO EXTERNAL UNVERIFIED ASSETS
                 </p>
               </div>
               <button

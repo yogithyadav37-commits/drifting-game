@@ -22,12 +22,33 @@ import {
   detectSoftwareGl,
   type RendererBundle,
 } from './rendererFactory';
+import {
+  computeGhostTimeDeltaSec,
+  createParGhostRun,
+  GhostLapRecorder,
+  loadSavedGhost,
+  sampleGhostFrame,
+  saveBestGhost,
+  type StoredGhostRun,
+} from './ghostReplay';
+import {
+  buildGhostCarRig,
+  buildThemedCircuitTrack,
+  type GhostCarRig,
+} from './trackBuilder';
+import {
+  buildTrackGeometry,
+  TRACK_CATALOG,
+  type GeneratedTrackGeometry,
+} from './trackCatalog';
 import { HERO_CAR_SPEC } from './tyrePhysics';
 import type {
   ArenaMapData,
   DrivingSettings,
   GameScreenState,
+  SessionMode,
   SpawnZone,
+  TrackId,
   VehicleTelemetry,
 } from './types';
 
@@ -156,6 +177,12 @@ export class ApexDriftEngine {
   private activeQualityPreset: QualityPreset = QUALITY_PRESETS.high;
 
   private arena!: ArenaBuildResult;
+  private activeTrackGeo: GeneratedTrackGeometry | null = null;
+  private activeSurfaceSmokeHex = 0xe8eef6;
+  private ghostRig: GhostCarRig | null = null;
+  private activeGhostRun: StoredGhostRun | null = null;
+  private ghostRecorder = new GhostLapRecorder();
+  private trackSwitchInFlight = false;
   private carRig!: SculptedCarRig;
   private vehicleWorld!: RapierVehicleWorld;
   private inputHub!: InputHub;
@@ -344,9 +371,17 @@ export class ApexDriftEngine {
     );
     this.postProcessing.setTimeOfDay(this.settings.timeOfDay);
 
-    // Build Arena + Connected Outer Drift Circuit & Selected Replica Drift Car
+    // Build Selected Track (Free Roam Proving Ground or one of 5 Themed Circuits) & Replica Car
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    this.arena = buildProvingGroundArena(maxAniso);
+    const initialTrackId = this.settings.trackId ?? 'free_roam';
+    if (initialTrackId === 'free_roam') {
+      this.activeTrackGeo = null;
+      this.arena = buildProvingGroundArena(maxAniso);
+    } else {
+      this.activeTrackGeo = buildTrackGeometry(initialTrackId);
+      this.arena = buildThemedCircuitTrack(this.activeTrackGeo, maxAniso);
+    }
+    this.activeSurfaceSmokeHex = TRACK_CATALOG[initialTrackId].surface.smokeHex;
     this.arena.applyLightingPreset(this.activeTimePreset);
     this.arena.applyQualityLod(this.activeQualityPreset);
     this.scene.add(this.arena.group);
@@ -511,8 +546,12 @@ export class ApexDriftEngine {
     }
     this.scene.add(this.scuffMesh);
 
-    // Initialize Rapier Physics World, Vehicle & 66 Destructible Map Props
-    this.vehicleWorld = new RapierVehicleWorld(this.arena.mapData, HERO_CAR_SPEC);
+    // Initialize Rapier Physics World, Vehicle, Surface Physics & Map Props
+    this.vehicleWorld = new RapierVehicleWorld(this.arena.mapData, HERO_CAR_SPEC, {
+      trackGeo: this.activeTrackGeo,
+      trackId: this.settings.trackId,
+      sessionMode: this.settings.sessionMode,
+    });
     await this.vehicleWorld.init(
       this.arena.walls,
       this.arena.ramps,
@@ -525,6 +564,9 @@ export class ApexDriftEngine {
       this.vehicleWorld.dispose();
       return;
     }
+
+    this.applySurfaceFxTint(this.settings.trackId);
+    this.setupGhostForActiveTrack();
 
     this.syncAudioMix();
     this.initialized = true;
@@ -698,6 +740,144 @@ export class ApexDriftEngine {
     }
   }
 
+  private applySurfaceFxTint(trackId: TrackId): void {
+    const surface = TRACK_CATALOG[trackId].surface;
+    this.activeSurfaceSmokeHex = surface.smokeHex;
+    const skidMat = this.skidMesh?.material as THREE.MeshBasicMaterial | undefined;
+    if (skidMat) {
+      skidMat.color.setHex(surface.skidMarkHex);
+      skidMat.opacity = surface.skidMarkOpacity;
+    }
+  }
+
+  private setupGhostForActiveTrack(): void {
+    this.ghostRecorder.reset();
+    if (this.ghostRig) {
+      this.scene.remove(this.ghostRig.root);
+      this.ghostRig.dispose();
+      this.ghostRig = null;
+    }
+    this.activeGhostRun = null;
+
+    if (!this.activeTrackGeo) {
+      if (this.vehicleWorld) {
+        this.vehicleWorld.telemetry.ghostActive = false;
+        this.vehicleWorld.telemetry.ghostDeltaSec = null;
+        this.vehicleWorld.telemetry.ghostPosX = null;
+        this.vehicleWorld.telemetry.ghostPosZ = null;
+      }
+      return;
+    }
+
+    const trackId = this.activeTrackGeo.definition.id;
+    const saved = loadSavedGhost(trackId);
+    if (saved && !saved.isParGhost) {
+      this.activeGhostRun = saved;
+      this.vehicleWorld.setInitialBestLap(saved.lapTimeSec);
+    } else {
+      this.activeGhostRun = createParGhostRun(this.activeTrackGeo, this.settings.carModel);
+      this.vehicleWorld.setInitialBestLap(null);
+    }
+
+    const ghostModel = this.activeGhostRun.carModel ?? this.settings.carModel;
+    this.ghostRig = buildGhostCarRig(ghostModel, this.isSoftwareGl);
+    this.ghostRig.setVisible(false);
+    this.scene.add(this.ghostRig.root);
+  }
+
+  public async switchTrack(
+    trackId: TrackId,
+    nextSessionMode?: SessionMode,
+    autoApplyTimeOfDay = true
+  ): Promise<void> {
+    if (this.disposed || !this.initialized || this.trackSwitchInFlight) return;
+    this.trackSwitchInFlight = true;
+    try {
+      const resolvedMode: SessionMode =
+        trackId === 'free_roam'
+          ? 'free_roam'
+          : nextSessionMode && nextSessionMode !== 'free_roam'
+            ? nextSessionMode
+            : this.settings.sessionMode === 'time_trial'
+              ? 'time_trial'
+              : 'drift';
+
+      const recommendedTod = TRACK_CATALOG[trackId].recommendedTimeOfDay;
+      const nextTod = autoApplyTimeOfDay ? recommendedTod : this.settings.timeOfDay;
+      const todChanged = nextTod !== this.settings.timeOfDay;
+
+      this.settings = {
+        ...this.settings,
+        trackId,
+        sessionMode: resolvedMode,
+        timeOfDay: nextTod,
+      };
+
+      // 1. Build new track geometry & Rapier physics world BEFORE disposing old world (zero null-pointer window!)
+      const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+      const nextTrackGeo = trackId === 'free_roam' ? null : buildTrackGeometry(trackId);
+      const nextArena =
+        nextTrackGeo === null
+          ? buildProvingGroundArena(maxAniso)
+          : buildThemedCircuitTrack(nextTrackGeo, maxAniso);
+
+      const nextVehicleWorld = new RapierVehicleWorld(nextArena.mapData, HERO_CAR_SPEC, {
+        trackGeo: nextTrackGeo,
+        trackId,
+        sessionMode: resolvedMode,
+      });
+      await nextVehicleWorld.init(
+        nextArena.walls,
+        nextArena.ramps,
+        nextArena.overheadBoxes,
+        nextArena.destructibleProps
+      );
+      if (this.disposed) {
+        nextVehicleWorld.dispose();
+        nextArena.dispose();
+        return;
+      }
+
+      // 2. Atomically swap scene track & Rapier world, then dispose previous instances cleanly
+      const prevArena = this.arena;
+      const prevWorld = this.vehicleWorld;
+      this.activeTrackGeo = nextTrackGeo;
+      this.arena = nextArena;
+      this.vehicleWorld = nextVehicleWorld;
+
+      if (prevArena) {
+        this.scene.remove(prevArena.group);
+        prevArena.dispose();
+      }
+      prevWorld?.dispose();
+
+      this.scene.add(this.arena.group);
+      if (todChanged) {
+        this.applyTimeOfDayPreset();
+      } else {
+        this.arena.applyLightingPreset(this.activeTimePreset);
+      }
+      this.arena.applyQualityLod(this.activeQualityPreset);
+
+      this.applySurfaceFxTint(trackId);
+      this.setupGhostForActiveTrack();
+      this.clearSmoke();
+      this.clearSkidMarks();
+      this.clearDamageFx(true);
+      this.hitstopTimer = 0;
+      this.cameraTrauma = 0;
+      this.syncCarTransform(0.016);
+      this.snapCameraForCurrentState();
+      this.renderFrame();
+
+      this.callbacks.onReady(this.arena.mapData);
+      this.callbacks.onSettingsChange(this.settings);
+      this.callbacks.onTelemetry(this.vehicleWorld.telemetry);
+    } finally {
+      this.trackSwitchInFlight = false;
+    }
+  }
+
   private handleResize(): void {
     if (this.disposed || !this.renderer || !this.camera) return;
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
@@ -783,18 +963,25 @@ export class ApexDriftEngine {
 
   private snapCameraForCurrentState(): void {
     this.vehicleWorld.getChassisPose(_carPos, _carQuat);
+    _carForward.set(0, 0, -1).applyQuaternion(_carQuat).normalize();
+    _carRight.set(1, 0, 0).applyQuaternion(_carQuat).normalize();
     if (this.screenState === 'title') {
       this.titleOrbitAngle = -0.82;
       const dist = 5.9;
+      const cosA = Math.cos(this.titleOrbitAngle);
+      const sinA = Math.sin(this.titleOrbitAngle);
       this.camera.position.set(
-        _carPos.x + Math.cos(this.titleOrbitAngle) * dist,
+        _carPos.x + _carRight.x * (cosA * dist) + _carForward.x * (-sinA * dist),
         _carPos.y + 1.28,
-        _carPos.z + Math.sin(this.titleOrbitAngle) * dist
+        _carPos.z + _carRight.z * (cosA * dist) + _carForward.z * (-sinA * dist)
       );
-      _currentLookAt.set(_carPos.x - 1.15, _carPos.y + 0.45, _carPos.z - 0.15);
+      _currentLookAt.set(
+        _carPos.x - _carRight.x * 1.15,
+        _carPos.y + 0.45,
+        _carPos.z - _carRight.z * 1.15
+      );
       this.camera.lookAt(_currentLookAt);
     } else {
-      _carForward.set(0, 0, -1).applyQuaternion(_carQuat).normalize();
       this.smoothedVelDir.copy(_carForward);
       this.camera.position.set(
         _carPos.x - _carForward.x * 6.8,
@@ -861,6 +1048,7 @@ export class ApexDriftEngine {
   public resetCarPosition(): void {
     if (this.disposed || !this.initialized) return;
     this.vehicleWorld.resetCar(true);
+    this.ghostRecorder.reset();
     this.clearSmoke();
     this.resetSkidTrackers();
     this.hitstopTimer = 0;
@@ -902,6 +1090,10 @@ export class ApexDriftEngine {
     this.vehicleWorld.resetCar(false);
     this.vehicleWorld.resetMapProps(this.arena.syncDestructibleProp);
     this.arena.flushDestructibleProps();
+    this.ghostRecorder.reset();
+    if (this.activeGhostRun && !this.activeGhostRun.isParGhost) {
+      this.vehicleWorld.setInitialBestLap(this.activeGhostRun.lapTimeSec);
+    }
     this.clearSmoke();
     this.clearSkidMarks();
     this.clearDamageFx(true);
@@ -923,6 +1115,8 @@ export class ApexDriftEngine {
     this.vehicleWorld.resetCar(false, 'arena');
     this.vehicleWorld.resetMapProps(this.arena.syncDestructibleProp);
     this.arena.flushDestructibleProps();
+    this.ghostRecorder.reset();
+    this.ghostRig?.setVisible(false);
     this.clearSmoke();
     this.clearSkidMarks();
     this.clearDamageFx(true);
@@ -938,7 +1132,30 @@ export class ApexDriftEngine {
 
   public updateSettings(partial: Partial<DrivingSettings>): void {
     const prev = this.settings;
+
+    if (partial.trackId !== undefined && partial.trackId !== prev.trackId) {
+      void this.switchTrack(partial.trackId, partial.sessionMode, true);
+      return;
+    }
+
     this.settings = { ...this.settings, ...partial };
+    if (this.settings.trackId === 'free_roam') {
+      this.settings.sessionMode = 'free_roam';
+    } else if (this.settings.sessionMode === 'free_roam') {
+      this.settings.sessionMode = 'drift';
+    }
+
+    if (partial.sessionMode !== undefined && partial.sessionMode !== prev.sessionMode) {
+      this.vehicleWorld?.setSessionMode(this.settings.sessionMode);
+      this.ghostRecorder.reset();
+      if (this.vehicleWorld) {
+        this.callbacks.onTelemetry(this.vehicleWorld.telemetry);
+      }
+    }
+
+    if (partial.ghostEnabled !== undefined && !partial.ghostEnabled) {
+      this.ghostRig?.setVisible(false);
+    }
 
     if (
       partial.audioMuted !== undefined ||
@@ -1290,14 +1507,13 @@ export class ApexDriftEngine {
         p.rotZ = Math.random() * Math.PI * 2;
         p.spinRate = (Math.random() - 0.5) * 2.4;
 
-        // Time-of-day & taillight-illuminated volumetric drift smoke tinting
+        // Biome surface & time-of-day volumetric drift smoke / dust / snow powder tinting
         const brakingNow = tel.brake > 0.08 || tel.handbrake;
-        if (this.settings.timeOfDay === 'day') {
-          _fxColor.setHex(0xf2f5fa);
-        } else if (this.settings.timeOfDay === 'dusk') {
-          _fxColor.setHex(brakingNow ? 0xf0c0ba : 0xeadcd4);
-        } else {
-          _fxColor.setHex(brakingNow ? 0xc97b84 : 0x8ea2c2);
+        _fxColor.setHex(this.activeSurfaceSmokeHex);
+        if (this.settings.timeOfDay === 'dusk') {
+          _fxColor.lerp(new THREE.Color(brakingNow ? 0xf0c0ba : 0xeadcd4), 0.35);
+        } else if (this.settings.timeOfDay === 'night') {
+          _fxColor.lerp(new THREE.Color(brakingNow ? 0xc97b84 : 0x8ea2c2), 0.45);
         }
         this.smokeMesh.setColorAt(idx, _fxColor);
         colorUpdated = true;
@@ -1396,6 +1612,47 @@ export class ApexDriftEngine {
     this.keyLight.target.position.set(_carPos.x, 0, _carPos.z);
   }
 
+  private updateGhostPlayback(dt: number): void {
+    const tel = this.vehicleWorld.telemetry;
+    const shouldShowGhost =
+      this.activeTrackGeo !== null &&
+      this.activeGhostRun !== null &&
+      this.ghostRig !== null &&
+      this.settings.ghostEnabled &&
+      (this.settings.sessionMode === 'time_trial' || !this.activeGhostRun.isParGhost);
+
+    if (!shouldShowGhost || !this.activeTrackGeo || !this.activeGhostRun || !this.ghostRig) {
+      this.ghostRig?.setVisible(false);
+      tel.ghostActive = false;
+      tel.ghostDeltaSec = null;
+      tel.ghostPosX = null;
+      tel.ghostPosZ = null;
+      return;
+    }
+
+    const lapDuration = Math.max(1, this.activeGhostRun.lapTimeSec);
+    const sampleTime =
+      tel.currentLapSec > 0 ? tel.currentLapSec % lapDuration : 0;
+    const pose = sampleGhostFrame(this.activeGhostRun.frames, sampleTime);
+    this.ghostRig.updatePose(pose, dt);
+
+    tel.ghostActive = pose.active;
+    tel.ghostIsPar = this.activeGhostRun.isParGhost;
+    tel.ghostPosX = pose.active ? pose.x : null;
+    tel.ghostPosZ = pose.active ? pose.z : null;
+    tel.ghostHeadingRad = pose.yaw;
+    tel.ghostDeltaSec =
+      tel.currentLapSec >= 0.5
+        ? computeGhostTimeDeltaSec(
+            this.activeTrackGeo,
+            tel.posX,
+            tel.posZ,
+            this.activeGhostRun,
+            sampleTime
+          )
+        : null;
+  }
+
   private updateCamera(dt: number): void {
     this.vehicleWorld.getChassisPose(_carPos, _carQuat);
     _carForward.set(0, 0, -1).applyQuaternion(_carQuat).normalize();
@@ -1404,10 +1661,18 @@ export class ApexDriftEngine {
     if (this.screenState === 'title') {
       this.titleOrbitAngle += dt * 0.18;
       const dist = 5.9;
-      const camX = _carPos.x + Math.cos(this.titleOrbitAngle) * dist;
-      const camZ = _carPos.z + Math.sin(this.titleOrbitAngle) * dist;
-      _desiredCamPos.set(camX, _carPos.y + 1.28, camZ);
-      _desiredLookAt.set(_carPos.x - 1.15, _carPos.y + 0.45, _carPos.z - 0.15);
+      const cosA = Math.cos(this.titleOrbitAngle);
+      const sinA = Math.sin(this.titleOrbitAngle);
+      _desiredCamPos.set(
+        _carPos.x + _carRight.x * (cosA * dist) + _carForward.x * (-sinA * dist),
+        _carPos.y + 1.28,
+        _carPos.z + _carRight.z * (cosA * dist) + _carForward.z * (-sinA * dist)
+      );
+      _desiredLookAt.set(
+        _carPos.x - _carRight.x * 1.15,
+        _carPos.y + 0.45,
+        _carPos.z - _carRight.z * 1.15
+      );
 
       const alpha = 1 - Math.exp(-3.5 * dt);
       this.camera.position.lerp(_desiredCamPos, alpha);
@@ -1536,6 +1801,11 @@ export class ApexDriftEngine {
 
   private readonly tick = (): void => {
     if (this.disposed) return;
+    if (this.trackSwitchInFlight) {
+      this.lastTimestamp = performance.now();
+      this.scheduleNextFrame();
+      return;
+    }
 
     const now = performance.now();
     const rawDt = Math.max(0.001, (now - this.lastTimestamp) / 1000);
@@ -1621,6 +1891,7 @@ export class ApexDriftEngine {
       }
       if (input.resetJustPressed) {
         this.vehicleWorld.resetCar(true);
+        this.ghostRecorder.reset();
         this.clearSmoke();
         this.resetSkidTrackers();
       }
@@ -1664,6 +1935,52 @@ export class ApexDriftEngine {
         while (this.physicsAccum >= fixedStep) {
           this.vehicleWorld.step(fixedStep, input, this.settings);
           this.physicsAccum -= fixedStep;
+
+          // Record 15 Hz Time Trial Ghost frames & persist PB on valid lap completion
+          if (this.activeTrackGeo) {
+            const tel = this.vehicleWorld.telemetry;
+            if (tel.currentLapSec > 0) {
+              this.vehicleWorld.getChassisPose(_carPos, _carQuat);
+              const euler = new THREE.Euler().setFromQuaternion(_carQuat, 'YXZ');
+              this.ghostRecorder.recordStep(tel.currentLapSec, fixedStep, {
+                x: _carPos.x,
+                y: _carPos.y,
+                z: _carPos.z,
+                yaw: euler.y,
+                pitch: euler.x,
+                roll: euler.z,
+                steer: tel.assistedSteerRad,
+                speedMps: tel.speedMps,
+              });
+            }
+            if (this.vehicleWorld.lapJustCompleted) {
+              if (
+                this.vehicleWorld.lapJustCompletedIsBest &&
+                tel.lastLapSec !== null &&
+                this.ghostRecorder.getFrameCount() >= 15
+              ) {
+                const newBest = this.ghostRecorder.finalizeRun(
+                  this.settings.trackId,
+                  this.settings.carModel,
+                  tel.lastLapSec
+                );
+                saveBestGhost(newBest);
+                this.activeGhostRun = newBest;
+                if (this.ghostRig && this.ghostRig.modelId !== newBest.carModel) {
+                  this.scene.remove(this.ghostRig.root);
+                  this.ghostRig.dispose();
+                  this.ghostRig = buildGhostCarRig(newBest.carModel, this.isSoftwareGl);
+                  this.scene.add(this.ghostRig.root);
+                }
+                tel.drift.bonusCalloutText = 'NEW PERSONAL BEST · GHOST SAVED';
+                tel.drift.bonusCalloutTimerSec = 2.6;
+              } else {
+                tel.drift.bonusCalloutText = `LAP ${tel.lapCount} COMPLETE`;
+                tel.drift.bonusCalloutTimerSec = 1.8;
+              }
+              this.ghostRecorder.reset();
+            }
+          }
 
           const propEv = this.vehicleWorld.lastPropSmashEvent;
           if (propEv) {
@@ -1714,6 +2031,7 @@ export class ApexDriftEngine {
       this.vehicleWorld.syncActiveProps(this.arena.syncDestructibleProp);
       this.arena.flushDestructibleProps();
       this.syncCarTransform(simBudget);
+      this.updateGhostPlayback(simBudget);
       this.emitSkidMarks();
 
       // Tactile suspension landing bump when touching down off a stunt jump
@@ -1727,6 +2045,7 @@ export class ApexDriftEngine {
       this.emitSmokeFromRearWheels(simBudget);
       this.updateDamageFx(simBudget);
     } else {
+      this.ghostRig?.setVisible(false);
       this.updateCamera(simBudget);
     }
 
@@ -1761,6 +2080,8 @@ export class ApexDriftEngine {
     this.introScene?.dispose();
     this.introScene = null;
     this.vehicleWorld?.dispose();
+    this.ghostRig?.dispose();
+    this.ghostRig = null;
     this.carRig?.dispose();
     this.arena?.dispose();
     this.postProcessing?.dispose();
